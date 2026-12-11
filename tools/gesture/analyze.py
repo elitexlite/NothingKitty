@@ -91,6 +91,20 @@ elif scen.startswith("switch"):
     switches = sum(1 for a, b in zip(apps, apps[1:]) if a[1] != b[1])
     d = [x for x in (after(u)[0] for u in ups) if x is not None]
     print(f"S7 {scen}: swipes {len(ups)}  app changes {switches}  up→next focus med {med(d)} ms  | {health}")
+elif scen == "recents":
+    # From the launcher's own gesture log: the release (ACTION_UP) → settled on RECENTS.
+    def wall(x):
+        h, m, sec = x.split(":")
+        return (int(h) * 3600 + int(m) * 60 + float(sec)) * 1000
+    ev = sorted((wall(m.group(1)), m.group(2)) for m in re.finditer(r"(\d\d:\d\d:\d\d\.\d+)-\d+\s+(.*)", g))
+    up, settle = None, []
+    for t, e in ev:
+        if "ACTION_UP" in e:
+            up = t
+        elif "onSettledOnEndTarget RECENTS" in e and up is not None:
+            settle.append(round(t - up))
+            up = None
+    print(f"S10 recents: settled {len(settle)}/5  release→settled {settle} ms (0.4.1: ≈465)  | {health}")
 elif scen == "flicks":
     print("S4/S5 flicks: " + read(base + ".result").replace("\n", "; "))
     import re as _re

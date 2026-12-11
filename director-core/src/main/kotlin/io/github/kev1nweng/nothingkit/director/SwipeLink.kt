@@ -60,8 +60,7 @@ class SwipeLink {
                 takenAt = NEVER
             }
             Ev.RECENTS_ANIM_START -> if (active || takePending(e.time)) started = true
-            Ev.RECENTS_ANIM_CANCELED, Ev.RECENTS_ANIM_FAILED ->
-                if ((active || takePending(e.time)) && !started) canceledBeforeStart = true
+            Ev.RECENTS_ANIM_CANCELED, Ev.RECENTS_ANIM_FAILED -> recentsCanceled(e.time)
             Ev.HANDLER_INVALIDATED, Ev.LAUNCHER_DESTROYED, Ev.INIT -> {
                 active = false
                 taken = false
@@ -79,6 +78,16 @@ class SwipeLink {
     fun takesAfterFinishToApp(now: Long, launcherResumedWithoutFocus: Boolean, runningTaskIsHome: Boolean): Boolean =
         launcherResumedWithoutFocus && !runningTaskIsHome && toAppSentAt != NEVER &&
             now - toAppSentAt <= TAKE_WINDOW_NANOS && (launcherStoppedSince == NEVER || launcherStoppedSince < toAppSentAt)
+
+    /**
+     * A recents animation was cancelled ([Ev.RECENTS_ANIM_CANCELED], or the adapter's report from
+     * the callbacks: one WM refuses before its start never reaches the handler, F11). Not an event
+     * of its own: the regions treat the handler's cancel as the gesture taken away, and the
+     * callbacks also report cancels in overview that are no such thing.
+     */
+    fun recentsCanceled(time: Long) {
+        if ((active || takePending(time)) && !started) canceledBeforeStart = true
+    }
 
     /** The adapter took the gesture starting with the touch-down at [now]. */
     fun take(now: Long) {

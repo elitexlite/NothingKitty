@@ -175,9 +175,14 @@ internal object DirectorShadow {
             after(handler, "invalidateHandler") { emit(Ev.HANDLER_INVALIDATED) }
             before(handler, "onConsumerAboutToBeSwitched") { emit(Ev.CONSUMER_SWITCHED) }
             after(handler, "onRecentsAnimationStart") { emit(Ev.RECENTS_ANIM_START) }
-            // The callbacks', not the handler's: a cancel before the start (WM refusing it) never
-            // reached `AbsSwipeUpHandler.onRecentsAnimationCanceled` (docs/gesture-start.md F11).
-            before(ctx.findClass("com.android.quickstep.RecentsAnimationCallbacks"), "onAnimationCanceled") { emit(Ev.RECENTS_ANIM_CANCELED) }
+            before(handler, "onRecentsAnimationCanceled") { emit(Ev.RECENTS_ANIM_CANCELED) }
+            // A cancel WM makes before the start never reaches the handler (docs/gesture-start.md
+            // F11): the swipe record hears it from the callbacks. Not as an event: the callbacks
+            // also report cancels in overview, and the regions end the gesture on one.
+            before(ctx.findClass("com.android.quickstep.RecentsAnimationCallbacks"), "onAnimationCanceled") {
+                val time = SystemClock.uptimeNanos()
+                main.post { runCatching { director.swipe.recentsCanceled(time) } }
+            }
             before(handler, "cleanUpOnFailedRecentsAnimation") { emit(Ev.RECENTS_ANIM_FAILED) }
             after(handler, "setIsLikelyToStartNewTask", params = 2) { c ->
                 val v = c.args[0] as Boolean

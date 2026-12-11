@@ -26,7 +26,9 @@ class SpringCurve(params: SpringParams, rate0: Double = 0.0, epsilon: Double = 5
         while (t < MAX_NANOS) {
             t += STEP_NANOS
             spring.evaluate(t)
-            if (spring.isSettled(epsilon) || t >= capMs * 1_000_000L) break
+            // In ms: capMs × 10⁶ overflowed for the default Long.MAX_VALUE, and every curve without
+            // a cap ended after its first 4 ms step (a release into recents jumped there in a frame).
+            if (spring.isSettled(epsilon) || t / 1_000_000L >= capMs) break
         }
         durationMs = t / 1_000_000L
         norm = spring.value.takeIf { it > 0.5 } ?: 1.0

@@ -2,7 +2,7 @@
 # Regression scenarios for the swipe-up gesture (docs/gesture-start.md §5).
 #
 # Usage: tools/gesture/run.sh <scenario> <label> [flags]
-#   scenario: flicks (S4/S5), verdict (S6), launch (S1), launchvis (S1, captured: tap → first moving frame), interrupt (S2), switch800 / switch650 (S7), reverse (S8)
+#   scenario: recents (S10), flicks (S4/S5), verdict (S6), launch (S1), launchvis (S1, captured: tap → first moving frame), interrupt (S2), switch800 / switch650 (S7), reverse (S8)
 #   label:    name of the run; raw logs go to $OUT/<label>-<scenario>.*
 #   flags:    debug.nothingkit.trace for the run (N = native launcher), default empty
 # ANDROID_SERIAL selects the phone. Apps: Amazon (home-screen icon at ICON), Chrome.
@@ -55,6 +55,14 @@ case $SCEN in
     rm -rf "$BASE.frames"; mkdir -p "$BASE.frames"
     adb shell 'cd /data/local/tmp/nks && tar cf - .' </dev/null | tar xf - -C "$BASE.frames"
     adb shell 'rm -rf /data/local/tmp/nks' </dev/null ;;
+  recents)
+    # S10: swipe up a little and hold into recents, ×5 (release → settled on RECENTS).
+    for i in 1 2 3 4 5; do
+      launch $AMAZON
+      printf 'down 640 2760\nmove 640 2250 300\nsleep 700\nup\nsleep 1500\n' | touch_run
+      echo "recents $i: $(focus)" >> "$BASE.result"
+      adb shell 'input keyevent HOME; sleep 1' </dev/null
+    done ;;
   flicks)
     # S4 / S5: diagonal flicks at several speeds from Amazon (the edge ones 30 / 45 ms).
     for spec in "70 900 2300" "110 950 2150" "150 330 2000" "30 760 2510" "45 500 2450" "300 640 1500"; do
