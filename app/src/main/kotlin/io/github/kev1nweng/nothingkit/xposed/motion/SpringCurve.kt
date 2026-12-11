@@ -9,9 +9,10 @@ import kotlin.math.PI
  * toward the end over the distance (1/s; negative moving away). A rate past the spring's own ω
  * would overshoot a critically damped spring, so ω is raised to it instead (a quicker
  * exponential, as `ReleaseSpring` does). The duration is the time to within [epsilon] of the end,
- * and the curve is normalized to reach 1 exactly there (no last-frame jump).
+ * and the curve is normalized to reach 1 exactly there (no last-frame jump). With [capMs] it ends
+ * no later than that (normalized the same way): for an Animator whose end the host acts on.
  */
-class SpringCurve(params: SpringParams, rate0: Double = 0.0, epsilon: Double = 5e-4) : Interpolator {
+class SpringCurve(params: SpringParams, rate0: Double = 0.0, epsilon: Double = 5e-4, capMs: Long = Long.MAX_VALUE) : Interpolator {
     private val spring = Spring()
     private val response: Double
     val durationMs: Long
@@ -25,7 +26,7 @@ class SpringCurve(params: SpringParams, rate0: Double = 0.0, epsilon: Double = 5
         while (t < MAX_NANOS) {
             t += STEP_NANOS
             spring.evaluate(t)
-            if (spring.isSettled(epsilon)) break
+            if (spring.isSettled(epsilon) || t >= capMs * 1_000_000L) break
         }
         durationMs = t / 1_000_000L
         norm = spring.value.takeIf { it > 0.5 } ?: 1.0

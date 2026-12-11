@@ -91,6 +91,18 @@ elif scen.startswith("switch"):
     switches = sum(1 for a, b in zip(apps, apps[1:]) if a[1] != b[1])
     d = [x for x in (after(u)[0] for u in ups) if x is not None]
     print(f"S7 {scen}: swipes {len(ups)}  app changes {switches}  up→next focus med {med(d)} ms  | {health}")
+elif scen == "flicks":
+    print("S4/S5 flicks: " + read(base + ".result").replace("\n", "; "))
+    import re as _re
+    for l in read(base + ".log").splitlines():
+        m = _re.search(r"TRACE \d+ (W (release at|unfitted release|flight waits|flight leaves|release during|hand-over).*)", l)
+        if m:
+            print("   " + m.group(1)[:120])
+elif scen == "verdict":
+    res = read(base + ".result")
+    up_home = sum(1 for l in res.splitlines() if l.startswith("up") and "launcher" in l)
+    side_switch = sum(1 for l in res.splitlines() if l.startswith("side") and "chrome" in l)
+    print(f"S6 verdict: up→home {up_home}/10  sideways→other app {side_switch}/10  | {health}")
 elif scen == "reverse":
     res = read(base + ".result")
     home = res.count("com.nothing.launcher")

@@ -1,5 +1,7 @@
 package io.github.kev1nweng.nothingkit.xposed.hooks.launcher
 
+import io.github.kev1nweng.nothingkit.director.EndTarget
+import io.github.kev1nweng.nothingkit.director.SwipeLink
 import android.animation.AnimatorSet
 import android.view.View
 import android.view.animation.Interpolator
@@ -789,7 +791,14 @@ object LauncherAnimExpoHook : Hook {
             .getDeclaredField("mTransitionDragLength").apply { isAccessible = true }
         ctx.module.hook(method).intercept { chain ->
             val args = chain.args.toTypedArray()
-            args[2] = DURATION_MS
+            // To another task or back to the app the end of this Animator is the host's contract
+            // (docs/gesture-start.md F9): it starts the task and finishes the recents animation
+            // there, and a swipe before it only continues this gesture. Its duration stays the
+            // host's; only the curve is ours (trace flag `4`: ours, as before).
+            val hostMs = args[2] as Long
+            val contract = !LauncherTrace.has('4') &&
+                (args[4] as? Enum<*>)?.name?.let { n -> EndTarget.values().firstOrNull { it.name == n } }?.let(SwipeLink::keepsHostDuration) == true
+            args[2] = if (contract) hostMs else DURATION_MS
             args[3] = EaseOutExpo
             // Recents / back to an app animate the shift (= finger travel over the drag length):
             // it carries on at the finger's speed.
@@ -802,12 +811,12 @@ object LauncherAnimExpoHook : Hook {
                 if (length > 0f) {
                     val rate = -finger.y / length * 1000f / (to - from)
                     if (springs()) {
-                        val c = SpringCurve(IOS_SYSTEM, rate.toDouble())
+                        val c = if (contract) SpringCurve(IOS_SYSTEM, rate.toDouble(), capMs = hostMs) else SpringCurve(IOS_SYSTEM, rate.toDouble())
                         args[2] = c.durationMs
                         args[3] = c
                     } else {
                         val r = ReleaseSpring(rate)
-                        val total = DURATION_MS / 1000f
+                        val total = (args[2] as Long) / 1000f
                         args[3] = Interpolator { x -> if (x >= 1f) 1f else r.progress(x * total) }
                     }
                 }
@@ -833,6 +842,7 @@ object LauncherAnimExpoHook : Hook {
             WindowVelocity.install(ctx)
             ctx.module.hook(handler.getMethod("onGestureStarted", Boolean::class.javaPrimitiveType)).intercept { chain ->
                 WindowVelocity.begin()
+                DragCatchup.begin()
                 runCatching {
                     val launcher = container.get(chain.thisObject)
                     HomePeek.begin(launcher, getWorkspace.invoke(launcher) as? View, getHotseat.invoke(launcher) as? View)
@@ -1025,6 +1035,8 @@ object LauncherAnimExpoHook : Hook {
             result
         }
         runCatching { hookRecentsLaunchCut(ctx) }.onFailure { ctx.logError("Recents launch cut hook failed", it) }
+        runCatching { SwipeOverlap.install(ctx) }.onFailure { ctx.logError("Swipe overlap hook failed", it) }
+        runCatching { SwipeVerdict.install(ctx) }.onFailure { ctx.logError("Swipe verdict hook failed", it) }
     }
 
     /** The running launch from a recents card (its whole flight runs inside the gesture's recents animation). */
@@ -1063,6 +1075,9 @@ object LauncherAnimExpoHook : Hook {
     private var trackingStart = false
     private var startingRecents = false
 
+    /** Inside the recents start of a gesture taken here (a cut launch's, or [SwipeOverlap]'s). */
+    val startingTakenRecents: Boolean get() = startingRecents
+
     /** While the input consumer for a new gesture is chosen after cutting a recents launch short. */
     private var cuttingLaunch = false
 
@@ -1099,9 +1114,19 @@ object LauncherAnimExpoHook : Hook {
         ctx.module.hook(newConsumer).intercept { chain ->
             val set = recentsLaunch?.get()
             val down = chain.args.firstOrNull { it is android.view.MotionEvent } as android.view.MotionEvent?
-            if (set == null || !set.isRunning || down?.actionMasked != android.view.MotionEvent.ACTION_DOWN ||
-                android.os.Looper.myLooper() != main
-            ) return@intercept chain.proceed()
+            if (down?.actionMasked != android.view.MotionEvent.ACTION_DOWN || android.os.Looper.myLooper() != main) return@intercept chain.proceed()
+            if (set == null || !set.isRunning) {
+                // Row 4 of the overlap table (SwipeOverlap): right after a finish back to the app,
+                // the gesture is the app's, taken the way a cut launch's is.
+                if (!SwipeOverlap.take(chain.args[5], android.os.SystemClock.uptimeNanos())) return@intercept chain.proceed()
+                cutUntil = android.os.SystemClock.uptimeMillis() + 1000
+                cuttingLaunch = true
+                return@intercept try {
+                    chain.proceed()
+                } finally {
+                    cuttingLaunch = false
+                }
+            }
             val left = set.totalDuration - set.currentPlayTime
             recentsLaunch = null
             set.end()

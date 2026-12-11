@@ -396,8 +396,23 @@ object DexQueries {
         )
     }
 
+    /**
+     * The callers of `TaskAnimationManager.lambda$startRecentsAnimation$1` (the recents start
+     * `SwipeOverlap` holds): `startRecentsAnimation` and the synthetic Runnable it hands the
+     * chaining path, either of which may have it inlined.
+     */
+    val RECENTS_START = DexQuery("launcher.recents_start", Packages.NOTHING_LAUNCHER, R.string.query_recents_start, listOf("callers")) {
+        val start = bridge.findMethod {
+            matcher { declaredClass("com.android.quickstep.TaskAnimationManager"); name("lambda\$startRecentsAnimation\$1") }
+        }.singleOrFail("TaskAnimationManager.lambda\$startRecentsAnimation\$1")
+        // Two levels: D8 calls it through a static accessor (`TaskAnimationManager.f`), itself
+        // small enough to be inlined into the Runnable that runs it.
+        val first = callersOf(listOf(start.descriptor)).split(DexEnv.LIST_SEPARATOR).filter { it.isNotEmpty() }
+        mapOf("callers" to (first + callersOf(first).split(DexEnv.LIST_SEPARATOR)).filter { it.isNotEmpty() }.distinct().sorted().joinToString(DexEnv.LIST_SEPARATOR))
+    }
+
     val all = listOf(BLUR_GATE, DRAWER_CARDS, SEARCH_CARDS, SEARCH_MASK, ZOOM, DEPTH_SPRING, SPRING_HOLDER, CARD_SLIDE, REMOTE_TRANSITION_WRAP,
-        APP_ANIMATION, AI_WIDGET_ALPHA, FROSTED_SOURCE, CONTENT_ANIM, SCRIM_SPRING, PREFERENCE_API, QS_LARGE_TILES, CLOCK_FONT)
+        APP_ANIMATION, AI_WIDGET_ALPHA, FROSTED_SOURCE, CONTENT_ANIM, SCRIM_SPRING, PREFERENCE_API, QS_LARGE_TILES, CLOCK_FONT, RECENTS_START)
 
     private fun MethodData.writes() = usingFields.filter { it.usingType == FieldUsingType.Write }.map { it.field }.distinctBy { it.descriptor }
     private fun MethodData.reads() = usingFields.filter { it.usingType == FieldUsingType.Read }.map { it.field }.distinctBy { it.descriptor }

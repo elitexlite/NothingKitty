@@ -442,7 +442,8 @@ internal object DirectorDrive {
         // A mode waiting for its moment, or a layer kept until the blur is gone (home, overview…).
         val modeWaits = home.mode != home.wantMode || home.mode == BlurMode.LAYERED &&
             (d == HomeDemand.HOME || d == HomeDemand.OVERVIEW || d == HomeDemand.PASS_THROUGH)
-        val active = dimBusy || modeWaits || home.blurBusy || home.scaleBusy || home.ownsScale != scaleHeld || home.ownsAlpha || home.riseBusy || tip > 0f || tipWanted || heldAttach != null || heldLiveTile != null ||
+        runCatching { DragPredict.frame(now) }
+        val active = DragPredict.busy || dimBusy || modeWaits || home.blurBusy || home.scaleBusy || home.ownsScale != scaleHeld || home.ownsAlpha || home.riseBusy || tip > 0f || tipWanted || heldAttach != null || heldLiveTile != null ||
             home.director.gesture != Gesture.NONE
         if (active) wake() else LauncherTrace.write("M idle after $frames frames")
         frames = if (active) frames + 1 else 0

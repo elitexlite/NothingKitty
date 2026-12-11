@@ -96,6 +96,12 @@ object FluidWindowHook : Hook {
 
         /** The icon's width (the small end), for [HomeDim]'s size progress. */
         var iconW = 0f
+
+        /**
+         * Set while the flight waits at its start for the gesture's first frame to be on screen
+         * ([DragCatchup.awaitingFirstFrame]): starts its motion again at the given time.
+         */
+        var restart: ((Long) -> Unit)? = null
     }
 
     /** RectFSpringAnims we drive (read from any thread by the spring start hook). */
@@ -146,6 +152,10 @@ object FluidWindowHook : Hook {
      */
     @Volatile private var pendingFolder = false
     @Volatile private var pendingNanos = 0L
+
+    /** A release's rect rate (1/s) from the finger's can't exceed this (its travel is a few px when it is released at once). */
+    private const val UNDRAWN_MAX_RATE = 60.0
+    private const val UNDRAWN_X_SHARE = 0.6
 
     private fun takeInset(): Float {
         val folder = pendingFolder && System.nanoTime() - pendingNanos < 500_000_000L
@@ -274,6 +284,9 @@ object FluidWindowHook : Hook {
 
     /** A swipe's velocity (px/ms) while `animateToProgressInternal` releases it toward home. */
     private var release: PointF? = null
+
+    /** The finger's travel (px) at that release: the shift it is released at × the drag length. */
+    private var releaseTravel = 0f
 
     private lateinit var startRect: Field
     private lateinit var targetRect: Field
@@ -422,6 +435,8 @@ object FluidWindowHook : Hook {
             }
         }
         if (sfGenie) runCatching { squareLaunchIcon(ctx) }.onFailure { ctx.logError("Fluid window: icon keeps the rect's shape", it) }
+        runCatching { DragPredict.install(ctx) }.onFailure { ctx.logError("Fluid window: the drag shows the finger as of the frame", it) }
+        runCatching { DragCatchup.install(ctx) }.onFailure { ctx.logError("Fluid window: a swipe's first frame jumps to the finger", it) }
         if (sfGenie) runCatching { watchFloatingIcons(ctx) }.onFailure { ctx.logError("Fluid window: folder flights keep the icon inset", it) }
         if (sfGenie && genieLocal && LauncherDirector.sink()) {
             runCatching { installSink(ctx) }.onFailure { ctx.logError("Fluid window: sink unavailable", it) }
@@ -575,10 +590,13 @@ object FluidWindowHook : Hook {
         }.onFailure { ctx.logError("Fluid window: status bar tint keeps the stock delay", it) }
 
         val handler = ctx.findClass("com.android.quickstep.AbsSwipeUpHandler")
+        val dragLength = ctx.findClass("com.android.quickstep.SwipeUpAnimationLogic")
+            .getDeclaredField("mTransitionDragLength").apply { isAccessible = true }
         val toProgress = handler.declaredMethods.single { it.name == "animateToProgressInternal" && it.parameterCount == 6 }
         ctx.module.hook(toProgress).intercept { chain ->
             val home = (chain.getArg(4) as? Enum<*>)?.name == "HOME"
             release = if (home) (chain.getArg(5) as? PointF)?.let { PointF(it.x, it.y) } else null
+            releaseTravel = if (home) runCatching { (chain.getArg(0) as Float) * dragLength.getFloat(chain.thisObject) }.getOrDefault(0f) else 0f
             try {
                 chain.proceed()
             } finally {
@@ -1245,6 +1263,9 @@ object FluidWindowHook : Hook {
         Choreographer.getInstance().postFrameCallback(frame)
     }
 
+    /** A flight or an interrupted launch's seam has the window: it is not at rest for a new gesture ([DragCatchup]). */
+    fun windowHeld(): Boolean = running.isNotEmpty() || seam != null
+
     private fun newFlight(self: Any): Flight {
         var from = RectF(startRect.get(self) as RectF)
         var to = RectF(targetRect.get(self) as RectF)
@@ -1277,7 +1298,9 @@ object FluidWindowHook : Hook {
                 // it was drawn at while the finger dragged it), not a share of the finger's:
                 // Nothing's tracking moves it at up to 0.9× the finger on a quick flick, and 30% of
                 // the finger's speed stopped it dead, then sent it back to the icon.
-                val measured = WindowVelocity.velocity()
+                val tracked = DragCatchup.hostVelocity()
+                if (tracked != null) LauncherTrace.log { "W release at the tracking's velocity ${tracked.joinToString { "%.2f".format(it) }} (drawn ${WindowVelocity.velocity()?.joinToString { "%.2f".format(it) }})" }
+                val measured = tracked ?: WindowVelocity.velocity()
                 val h = window.height().toDouble().coerceAtLeast(1.0)
                 val raw: Double
                 if (measured != null) {
@@ -1286,10 +1309,25 @@ object FluidWindowHook : Hook {
                     vy = (vt + vb) * 500.0
                     raw = (vr - vl) * 1000.0
                 } else {
-                    vx = vxS
-                    vy = 0.3 * vyS
-                    // iOS's scale velocity (≈ the tracking's own rate of shrinking) in width px/s.
-                    raw = window.width() * (1.4 * vyS / h).coerceIn(-10.0, 10.0)
+                    // Too few frames under the finger to fit (a flick over in 20–40 ms is released
+                    // before the recents animation starts, 20–110 ms after it): the rect moves
+                    // the way the tracking was taking it from the full window, at the finger's pace.
+                    val rate = if (releaseTravel > 1f) (-vyS / releaseTravel).coerceIn(0.0, UNDRAWN_MAX_RATE) else 0.0
+                    // Sideways the tracking's rect has not moved yet at such a release (it read 0
+                    // for a flick 270 px to the right): the finger's own speed, at the share the
+                    // tracking gives the window once it moves (≈0.6, measured on drawn swipes).
+                    vx = ((from.centerX() - window.centerX()) * rate).let { if (abs(it) < 1.0) vxS * UNDRAWN_X_SHARE else it }
+                    vy = (from.centerY() - window.centerY()) * rate
+                    raw = (from.width() - window.width()) * rate
+                    LauncherTrace.log { "W unfitted release: travel $releaseTravel rate ${"%.1f".format(rate)} v ${vx.toInt()} ${vy.toInt()} w ${raw.toInt()}" }
+                }
+                // It leaves from where it is drawn: the host's start rect is the tracking's, and
+                // the window may still be catching up with it ([DragCatchup]; not drawn at all,
+                // it is the full window, and the first frame jumped from there to the host's rect).
+                val drawn = DragCatchup.startRect(from, window)
+                if (drawn !== from) {
+                    LauncherTrace.log { "W release during catch-up: from ${drawn.toShortString()} not ${from.toShortString()}" }
+                    from = RectF(drawn)
                 }
                 // No faster than the scale spring's own pace over what is left: the full push shot
                 // the width well past the icon, then let it swell back.
@@ -1303,9 +1341,24 @@ object FluidWindowHook : Hook {
         val g = WindowMotion.genie(icon, window)
         motion.start(from, to, vx, vy, vw, t, params, if (opening) -g else g, opening)
         return Flight(motion, params, opening, t).also {
+            // A flick released before its recents animation started: our frames reach the screen
+            // at once, the launcher's first one (its window, the blur and the dim with it) 20–80 ms
+            // later behind the shell's sync barrier, and the window flew off over the bare, sharp
+            // wallpaper meanwhile. It stays at its start until that frame is committed.
+            if (v != null && !opening && DragCatchup.awaitingFirstFrame()) {
+                val start = RectF(from)
+                val end = RectF(to)
+                it.restart = { at -> motion.start(start, end, vx, vy, vw, at, params, g, false) }
+                LauncherTrace.log { "W flight waits for the gesture's first frame" }
+            }
             it.inset = inset
             it.iconW = icon.width()
-            it.readScale = DirectorDrive.homeViewScale() ?: 1f
+            // A close's landing rect is read with the views' transforms ignored
+            // (`FloatingIconView.getLocationBoundsForView`, ignoreTransform = !isOpening): the
+            // rest slot as it is, whatever the home screen's scale. Taken as read at the view's
+            // scale, a swipe released before its recents animation started (no landing rest, the
+            // home screen still at 0.88) got a slot 1 / 0.88 too large and as far off its icon.
+            it.readScale = if (opening) DirectorDrive.homeViewScale() ?: 1f else 1f
             // The home screen is someone else's from here: icons still placed go back on their slot.
             if (sinkOn && opening) IconHandover.endAll("launch")
         }
@@ -1331,6 +1384,18 @@ object FluidWindowHook : Hook {
                 continue
             }
             try {
+                f.restart?.let { restart ->
+                    val waiting = DragCatchup.awaitingFirstFrame()
+                    // Released: a frame back, so this frame already moves.
+                    val at = if (waiting) now else now - frameInterval()
+                    restart(at)
+                    f.startNanos = at
+                    f.slotRef = Float.NaN
+                    if (!waiting) {
+                        f.restart = null
+                        LauncherTrace.log { "W flight leaves" }
+                    }
+                }
                 if (!f.opening && !followSlot(self, f, now)) followIcon(self, f, now)
                 if (!f.slotS0.isNaN()) slotFactor(f)
                 f.motion.evaluate(now)

@@ -44,6 +44,9 @@ internal object DirectorShadow {
     private val main = Handler(Looper.getMainLooper())
     private val director = Director(Journal(4096))
     private val home = Home(director)
+
+    /** The swipe-up gesture's record (docs/gesture-start.md §4.2): what the gesture hooks ask. */
+    val swipe get() = director.swipe
     private val event = Event()
     private val counts = IntArray(Ev.values().size)
     private var total = 0
@@ -172,7 +175,9 @@ internal object DirectorShadow {
             after(handler, "invalidateHandler") { emit(Ev.HANDLER_INVALIDATED) }
             before(handler, "onConsumerAboutToBeSwitched") { emit(Ev.CONSUMER_SWITCHED) }
             after(handler, "onRecentsAnimationStart") { emit(Ev.RECENTS_ANIM_START) }
-            before(handler, "onRecentsAnimationCanceled") { emit(Ev.RECENTS_ANIM_CANCELED) }
+            // The callbacks', not the handler's: a cancel before the start (WM refusing it) never
+            // reached `AbsSwipeUpHandler.onRecentsAnimationCanceled` (docs/gesture-start.md F11).
+            before(ctx.findClass("com.android.quickstep.RecentsAnimationCallbacks"), "onAnimationCanceled") { emit(Ev.RECENTS_ANIM_CANCELED) }
             before(handler, "cleanUpOnFailedRecentsAnimation") { emit(Ev.RECENTS_ANIM_FAILED) }
             after(handler, "setIsLikelyToStartNewTask", params = 2) { c ->
                 val v = c.args[0] as Boolean
@@ -447,6 +452,7 @@ internal object DirectorShadow {
         LauncherTrace.write("S E $type $task $arg ${if (flag) 1 else 0} $time$note")
         runCatching { home.step(event.set(type, time, task, arg, flag)) }
             .onFailure { LauncherHealth.violation("event $type", it) }
+        if (type == Ev.RECENTS_FINISH_COMMITTED) runCatching { SwipeOverlap.finishCommitted() }
         // Animator listeners and posted runnables call this outside any tap: nothing may escape.
         runCatching {
             changed()

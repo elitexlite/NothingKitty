@@ -100,6 +100,7 @@ internal object LauncherTrace {
         // The small-window tip drawn above the one-layer blur: with the director, or `t` (with `m`).
         if ('t' in flags || 'm' in flags || LauncherDirector.byDefault) runCatching { TipLift.install(ctx) }.onFailure { ctx.logError("TRACE tip lift", it) }
         if ('d' in flags) installDepth(ctx)
+        if ('L' in flags) runCatching { LatencyProbe.install(ctx) }.onFailure { ctx.logError("TRACE latency probe", it) }
         if ('e' in flags) installEvents(ctx)
         if ('c' in flags) installCounters(ctx)
     }

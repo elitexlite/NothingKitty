@@ -2,7 +2,7 @@
 # Regression scenarios for the swipe-up gesture (docs/gesture-start.md §5).
 #
 # Usage: tools/gesture/run.sh <scenario> <label> [flags]
-#   scenario: launch (S1), launchvis (S1, captured: tap → first moving frame), interrupt (S2), switch800 / switch650 (S7), reverse (S8)
+#   scenario: flicks (S4/S5), verdict (S6), launch (S1), launchvis (S1, captured: tap → first moving frame), interrupt (S2), switch800 / switch650 (S7), reverse (S8)
 #   label:    name of the run; raw logs go to $OUT/<label>-<scenario>.*
 #   flags:    debug.nothingkit.trace for the run (N = native launcher), default empty
 # ANDROID_SERIAL selects the phone. Apps: Amazon (home-screen icon at ICON), Chrome.
@@ -55,6 +55,26 @@ case $SCEN in
     rm -rf "$BASE.frames"; mkdir -p "$BASE.frames"
     adb shell 'cd /data/local/tmp/nks && tar cf - .' </dev/null | tar xf - -C "$BASE.frames"
     adb shell 'rm -rf /data/local/tmp/nks' </dev/null ;;
+  flicks)
+    # S4 / S5: diagonal flicks at several speeds from Amazon (the edge ones 30 / 45 ms).
+    for spec in "70 900 2300" "110 950 2150" "150 330 2000" "30 760 2510" "45 500 2450" "300 640 1500"; do
+      set -- $spec
+      launch $AMAZON
+      printf 'swipe 630 2760 %s %s %s\nsleep 1500\n' "$2" "$3" "$1" | touch_run
+      echo "flick $1 ms: $(focus)" >> "$BASE.result"
+    done ;;
+  verdict)
+    # S6: 10 flicks up and 10 sideways (to the previous app), each from Amazon / Chrome.
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      launch $AMAZON
+      printf 'swipe 640 2760 700 1700 %s\nsleep 1300\n' $((40 + i * 12)) | touch_run
+      echo "up $i: $(focus)" >> "$BASE.result"
+    done
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      launch com.android.chrome; launch $AMAZON
+      printf 'swipe 300 2765 1000 2740 %s\nsleep 1300\n' $((60 + i * 10)) | touch_run
+      echo "side $i: $(focus)" >> "$BASE.result"
+    done ;;
   interrupt)
     for i in 1 2 3 4 5 6 7 8 9 10; do
       printf 'focus com.nothing.launcher\ntap %s\nsleep %s\n%s\nsleep 1600\n' "$ICON" $((200 + i * 15)) "$SWIPE_HOME" | touch_run
