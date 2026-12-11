@@ -62,6 +62,9 @@ class Director(val journal: Journal? = null) {
     private val internal = Event()
     private var lastDemand = HomeDemand.HOME
 
+    /** The swipe-up gesture's record (docs/gesture-start.md §4.2), fed every event. */
+    val swipe = SwipeLink()
+
     val verdict: Verdict
         get() = when {
             likelyNewTask -> Verdict.QUICK_SWITCH
@@ -77,6 +80,7 @@ class Director(val journal: Journal? = null) {
         journal?.event(e.time, e.type.ordinal, e.task.toLong(), e.arg.toLong(), if (e.flag) 1.0 else 0.0)
         regionA(e)
         regionB(e)
+        swipe.step(e)
         when (Tables.scope(e.type)) {
             RecordScope.NONE -> {}
             RecordScope.TASK -> record(slotOf(e.task), e, e.task)
