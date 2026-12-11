@@ -291,13 +291,79 @@ object NotificationCardBlurHook : Hook {
      * frame the launched row is hidden, every other region in its window is held at 0; a launch
      * that is cancelled brings the row back, and the hold with it. The launch is told by the row's
      * own `isExpandAnimationRunning`.
+     *
+     * A launch from anything else in the shade (the media player, a tile's long press, the footer)
+     * has no row to tell it and left the same frame. There the shade collapses at once when the
+     * launch animation ends (`StatusBarTransitionAnimatorController.onTransitionAnimationEnd`, the
+     * wrapper of every launch from the shade window, then `instantCollapseShade`): no frame is
+     * drawn after it, so the regions are taken off the window's surface in a transaction of their
+     * own right before, and held at 0 until the window root is hidden, [OTHER_MAX_MS] at most.
      */
+    private const val OTHER_MAX_MS = 700L
+
     private class LaunchHold(ctx: HookContext) {
         private val row = ctx.findClass("com.android.systemui.statusbar.notification.row.ExpandableNotificationRow")
         private val expandRunning = ctx.findClass("com.android.systemui.statusbar.notification.row.ExpandableView")
             .getMethod("isExpandAnimationRunning")
         private var launched: java.lang.ref.WeakReference<android.view.View>? = null
         private var held = false
+
+        /** A launch from elsewhere in the shade ended: its window root, and when. */
+        private var otherRoot: java.lang.ref.WeakReference<android.view.View>? = null
+        private var otherSince = 0L
+        private var lastRoot: java.lang.ref.WeakReference<android.view.View>? = null
+
+        init {
+            runCatching {
+                val controller = ctx.findClass("com.android.systemui.statusbar.phone.StatusBarTransitionAnimatorController")
+                val viewRoot = android.view.View::class.java.getMethod("getViewRootImpl")
+                val surfaceOf = ctx.findClass("android.view.ViewRootImpl").getMethod("getSurfaceControl")
+                val setRegions = android.view.SurfaceControl.Transaction::class.java
+                    .getMethod("setBlurRegions", android.view.SurfaceControl::class.java, Array<FloatArray>::class.java)
+                ctx.module.hook(controller.getMethod("onTransitionAnimationEnd", Boolean::class.javaPrimitiveType)).intercept { chain ->
+                    // Before the host's end: it collapses the shade at once (scene Gone, instant),
+                    // and the window draws no more frame to drop the regions in.
+                    runCatching {
+                        val root = lastRoot?.get()
+                        if (root != null && root.isAttachedToWindow && root.visibility == android.view.View.VISIBLE) {
+                            otherRoot = java.lang.ref.WeakReference(root)
+                            otherSince = android.os.SystemClock.uptimeMillis()
+                            // So the regions go off the window's surface now, not with a frame.
+                            runCatching {
+                                val sc = surfaceOf.invoke(viewRoot.invoke(root)) as? android.view.SurfaceControl
+                                if (sc != null && sc.isValid) {
+                                    android.view.SurfaceControl.Transaction().use { t ->
+                                        setRegions.invoke(t, sc, emptyArray<FloatArray>())
+                                        t.apply()
+                                    }
+                                }
+                            }.onFailure { ctx.logError("Card blur: regions not cleared at a launch's end", it) }
+                            ctx.log("Card blur: a launch from the shade ended, regions cleared")
+                            // The regions follow at the window's next pre-draw.
+                            root.invalidate()
+                            // A hidden window draws no frame to end the hold in, and the shade may
+                            // be opened again right away: watched until it is hidden or time is up.
+                            val since = otherSince
+                            val watch = object : Runnable {
+                                override fun run() {
+                                    if (otherRoot?.get() !== root || otherSince != since) return
+                                    val over = !root.isAttachedToWindow || root.visibility != android.view.View.VISIBLE ||
+                                        android.os.SystemClock.uptimeMillis() - since > OTHER_MAX_MS
+                                    if (over) {
+                                        otherRoot = null
+                                        root.invalidate()
+                                    } else {
+                                        root.postDelayed(this, 50)
+                                    }
+                                }
+                            }
+                            root.postDelayed(watch, 50)
+                        }
+                    }
+                    chain.proceed()
+                }
+            }.onFailure { ctx.logError("Card blur: launches from outside a notification keep their last frame's blur", it) }
+        }
 
         private fun rowOf(view: android.view.View): android.view.View? {
             var v: android.view.View? = view
@@ -307,6 +373,12 @@ object NotificationCardBlurHook : Hook {
 
         /** Before each frame of the shade window: notes a launching row, ends the hold. */
         fun update(views: Collection<android.view.View>) {
+            views.firstOrNull { it.isAttachedToWindow }?.rootView?.let { if (lastRoot?.get() !== it) lastRoot = java.lang.ref.WeakReference(it) }
+            otherRoot?.get().let { root ->
+                if (root == null || !root.isAttachedToWindow || root.visibility != android.view.View.VISIBLE ||
+                    android.os.SystemClock.uptimeMillis() - otherSince > OTHER_MAX_MS
+                ) otherRoot = null
+            }
             for (v in views) {
                 val r = rowOf(v) ?: continue
                 if (expandRunning.invoke(r) != true || launched?.get() === r) continue
@@ -324,6 +396,7 @@ object NotificationCardBlurHook : Hook {
 
         /** Whether [view]'s region is held at 0: another card's, in the launched row's window. */
         fun holds(view: android.view.View): Boolean {
+            otherRoot?.get()?.let { if (view.rootView === it) return true }
             if (!held) return false
             val r = launched?.get() ?: return false
             if (view.rootView !== r.rootView) return false
