@@ -61,6 +61,13 @@ internal object HomeDim {
     private fun closeCurve(p: Float) = (1.25f * p).coerceIn(0f, 1f)
     private fun openCurve(p: Float) = p.coerceIn(0f, 1f).toDouble().pow(1.5).toFloat()
 
+    /**
+     * While a flight's window was evaluated this frame or the last: how far the home screen is
+     * covered by it, 0–1 on the dim's curves, else null ([DirectorDrive] binds the blur to it).
+     */
+    fun flightCover(): Float? =
+        if (flightP >= 0f && frameNo - flightFrame <= 1) (if (flightOpening) openCurve(flightP) else closeCurve(flightP)) else null
+
     /** The dim wanted now, 0–1. */
     private fun target(demand: HomeDemand, screen: Float, icon: Float): Float {
         // Overview is the host's look (faded out on [OVERVIEW_RESPONSE]); the switcher verdict still

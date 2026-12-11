@@ -665,11 +665,12 @@ class Home(val director: Director, val journal: Journal? = null) {
         val TIP_OUT = Spring(0.2, 1.0)
 
         /**
-         * Blur rising behind a launch: an easeOutQuad over 450ms (≈40% at 100ms, 80% at 250ms). The
+         * Blur rising behind a launch: an easeOutCubic over 450ms (≈53% at 100ms, 91% at 250ms). The
          * window's easeOutExpo (75% at 100ms, before the window left the icon) came too early on
-         * the phone, a 500ms smoothstep (10% at 100ms) too late.
+         * the phone, a 500ms smoothstep (10% at 100ms) too late. While the window flies the drawn
+         * radius follows the window's own spring instead (the hooks' `DirectorDrive.boundBlur`).
          */
-        val BLUR_IN = Timed(0.45, Easings.EaseOutQuad)
+        val BLUR_IN = Timed(0.45, Easings.EaseOutCubic)
 
         /**
          * Blur clearing at home: an easeOut over 350ms (half gone at ≈70ms). A smoothstep, timed with

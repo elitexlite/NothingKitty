@@ -240,6 +240,28 @@ internal object DirectorDrive {
     /** [appliedBlur] is this ownership's (set by a frame since it was taken). */
     private var blurValid = false
 
+    private var blurShown = Float.NaN
+    private var blurShownNanos = 0L
+
+    /**
+     * The radius drawn: while a window flies ([FluidWindowHook]) it follows the window's own
+     * spring (how far the window covers the home screen, the dim's curves) instead of the
+     * channel's timed curve, so blur, dim and window move as one and a flight turned around or
+     * sped up takes the blur with it. A short lag ([BLUR_BIND_TAU]) joins the two at a flight's
+     * start and end.
+     */
+    private fun boundBlur(channel: Float, now: Long): Float {
+        val goal = HomeDim.flightCover() ?: channel
+        val last = blurShown
+        val dt = ((now - blurShownNanos) / 1e9).coerceIn(0.0, 0.05)
+        blurShownNanos = now
+        val shown = if (last.isNaN() || !blurValid) goal else (goal + (last - goal) * kotlin.math.exp(-dt / BLUR_BIND_TAU)).toFloat()
+        blurShown = if (kotlin.math.abs(shown - goal) < 0.002f) goal else shown
+        return blurShown
+    }
+
+    private const val BLUR_BIND_TAU = 0.03
+
     /** `mapDepthToBlur`'s result: ours while the director owns the radius; [host] is the host's truth. */
     fun blurFor(host: Float): Float {
         hostBlur = host
@@ -392,7 +414,7 @@ internal object DirectorDrive {
         driveScale(t)
         alpha = home.alpha.value(t).toFloat()
         if (home.ownsBlur) {
-            val b = home.blurRadius.value(t).toFloat()
+            val b = boundBlur(home.blurRadius.value(t).toFloat(), now)
             if (b != appliedBlur || !blurValid) {
                 appliedBlur = b
                 blurValid = true
