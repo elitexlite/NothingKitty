@@ -82,6 +82,9 @@ internal object HomeLayer {
     private var releasePosted = false
     private var obtainPosted = false
     private var warmed = false
+
+    /** Hand back without waiting for an unscaled, opaque frame (a host state took the icons). */
+    private var urgent = false
     private val releaseAtRest = Runnable {
         releasePosted = false
         if (on && !wanted && !shown && host != null) dropHost("released at rest")
@@ -174,11 +177,12 @@ internal object HomeLayer {
      * Called by [DirectorDrive.frame] every driven frame (and once more as it goes idle): [want]
      * whether home is away from rest. Decor / workspace / hotseat are the launcher's.
      */
-    fun tick(launcherDecor: View?, ws: View?, hs: View?, want: Boolean) {
+    fun tick(launcherDecor: View?, ws: View?, hs: View?, want: Boolean, urgent: Boolean = false) {
         if (!on) return
         runCatching {
             adopt(launcherDecor, ws, hs)
             wanted = want && decor != null
+            this.urgent = urgent
             if (wanted) {
                 if (releasePosted) {
                     main.removeCallbacks(releaseAtRest)
@@ -269,7 +273,7 @@ internal object HomeLayer {
             // Handed back once a frame showed the layer unscaled and opaque: SurfaceFlinger's
             // resampling of a layer at 0.9997 softens every edge, and the window's crisp frame
             // right after read as a step 4× the motion's last.
-            if (lastScale != 1f || lastAlpha != 1f || sentShown != shown) {
+            if (sentShown != shown || !urgent && (lastScale != 1f || lastAlpha != 1f)) {
                 d.invalidate()
                 return
             }

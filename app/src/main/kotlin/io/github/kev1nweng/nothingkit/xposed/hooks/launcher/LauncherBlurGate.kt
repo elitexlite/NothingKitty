@@ -110,6 +110,13 @@ internal object LauncherBlurGate {
 
     private var oneLayer: OneLayerBlur? = null
 
+    /**
+     * The launcher is in, or going to / from, a state of its own (the drawer, a folder, arranging):
+     * the depth controller's current, target or stable state, read at its last depth change.
+     */
+    @Volatile var hostState = false
+        private set
+
     /** The blur is on the one layer over the launcher's content ([DirectorDrive]'s mode readback). */
     fun oneLayerActive(): Boolean = oneLayer?.active ?: false
 
@@ -318,6 +325,7 @@ internal object LauncherBlurGate {
             applyingDrawer = drawer && allApps in states
             applyingFromOverview = states.getOrNull(2) === overview
             applyingArrange = states.any { it in arrange }
+            hostState = allApps in states || applyingArrange || states.any { it in folders }
             val own = if (states.any { it in folders }) FOLDER_DEPTH else ARRANGE_DEPTH
             val leftover = depthField.getFloat(chain.thisObject) > own + 1e-3f
             if (unify != null && !unify.switching) runCatching {

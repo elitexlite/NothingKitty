@@ -131,4 +131,6 @@ iOS 的主屏幕一直垫在应用和多任务下面：上滑时图标缩小、�
 - E5 / R4 AI 小组件（Nothing 的 `CustomSurfaceView`，`setZOrderOnTop`，承载小组件进程的 `SurfaceControlViewHost`）：它的 Surface 挂在启动器窗口的边界层下、按相对 z 浮在窗口上面，位置由画它的那棵树的 RenderThread 回报（`SurfaceView.SurfaceViewPositionUpdateListener`，含祖先的缩放）。层显示时它由层的代理（不缩放）来画，回报的是不缩放的位置，Surface 又不在层下面，于是整段动画都停在 1 倍大小、原位置。原生启动器和默认路径都正常：每帧跟着缩放走，也一起被模糊。修法：层显示时，把所画图标里每个 SurfaceView 的 Surface 改挂到层下（层内 z 1，`setLayer` 清掉相对 z），与显示层同一个事务；交回时挂回边界层（`ViewRootImpl.updateAndGetBoundsLayer`）并重新执行 `SurfaceView.updateRelativeZ`；视图新建了 Surface（启动器停止 / 启动）就再挂一次。录帧确认：跟着层缩放、一起被模糊，交回那几帧没有跳变。剩下：上层前约 5 帧里（窗口自己的背景模糊只糊窗口下面的东西）它还是清晰的。
 - 注意：清掉追踪属性 `I` 不会卸下 `HomeLayer`，要重启启动器才回到默认路径。
 - 同一进程里第一次建层要约 40 ms（类加载、冷渲染器）。R5 之后这一下会落在第一次启动里，所以启动器启动后、静止空闲时先建一次（之后照常 10 s 释放），实测 8 ms。
-- 未解决：SurfaceFlinger 多出的合成开销。
+- R8 宿主状态：落地途中开抽屉或点开文件夹时，层原先一直留着（模糊算作"在动"），而 Nothing 在这些状态下是靠 Workspace 自身的透明度隐藏图标，层不画这个透明度，于是图标留在打开的文件夹后面（被模糊）。现在深度控制器的当前 / 目标 / 稳定状态里有抽屉、整理或文件夹状态时（`LauncherBlurGate.hostState`），导演不再要层，层也不等 1 倍、不透明那一帧，立刻交回。录帧：两种情况都在 Nothing 的淡出开始前交回，无跳变。
+- 手势回归矩阵（`tools/gesture/run.sh`，2026-12-12，默认 / `I`）：S1 点开到焦点中位数 571 / 567 ms；S2 10/10 回桌面，611 / 589 ms；S7 每 800 ms 15/15 与 15/15，每 650 ms 10 与 13；S8 8/8 回桌面，两边都没有"桌面无焦点处理器"。层没有带来回归。注意：面板被 `cmd display power-off` 关着时注入的触摸不生效，矩阵要在面板亮着时跑（`tools/panel/run.sh pause`）。
+- 未解决：SurfaceFlinger 多出的合成开销；R7（窗口 Surface 重建，如切换深浅色）未测。

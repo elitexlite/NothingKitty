@@ -453,13 +453,16 @@ internal object DirectorDrive {
             // As drawn: the view carries the scale's target between frames (HomeScalePresenter).
             val moved = LauncherBlurGate.blurFraction() > 0.025f || (home.ownsBlur && appliedBlur > 0.025f) ||
                 listOfNotNull(workspace, hotseat).any { HomeScalePresenter.shown(it) != 1f || (HomeScalePresenter.state(it) ?: 1f) != 1f }
-            val want = away || moved || (d == HomeDemand.HOLD && HomeLayer.showing())
+            // The drawer, a folder, arranging: Nothing hides or fades the icons through the
+            // workspace's own alpha, which the layer does not draw. Back to the window at once.
+            val host = LauncherBlurGate.hostState
+            val want = !host && (away || moved || (d == HomeDemand.HOLD && HomeLayer.showing()))
             if (want != layerWant) {
                 layerWant = want
                 LauncherTrace.write("H want=$want d=$d blur=${"%.3f".format(LauncherBlurGate.blurFraction())}/${"%.2f".format(appliedBlur)} own=${home.ownsBlur} " +
                     listOfNotNull(workspace, hotseat).joinToString { "${"%.4f".format(HomeScalePresenter.shown(it))}/${HomeScalePresenter.state(it)}" })
             }
-            HomeLayer.tick(root, workspace, hotseat, want)
+            HomeLayer.tick(root, workspace, hotseat, want, urgent = host)
         }
         val active = DragFollow.busy || HomeLayer.busy() || dimBusy || modeWaits || home.blurBusy || home.scaleBusy || home.ownsScale != scaleHeld || home.ownsAlpha || home.riseBusy || tip > 0f || tipWanted || heldAttach != null || heldLiveTile != null ||
             home.director.gesture != Gesture.NONE
