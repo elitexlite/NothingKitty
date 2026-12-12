@@ -315,3 +315,26 @@ WM 显示的时机：保留的 surface 能不能立刻显示，取决于 WM 什�
 - 试过提前显示 decor：VISIBLE relayout 进了同步等待，一样慢，已经弃用。
 
 验证：10 次快甩，WM 都和 commit 同一刻显示桌面（commit 后 0–1 ms，即手势开始后 +20–40 ms，此前是 +27–113 ms），起手阶段没有清晰壁纸；Home 键和多任务进出循环后都没有残留的 Overview Blur；Home 键回桌面第一帧就是模糊桌面，没有闪旧画面。
+
+## 12. 高速连续打断的主线程开销（2026-12-12）
+
+负载：微信（图标 1057,2016），每轮 6 次「点开 → 130 ms → 80 ms 上滑 → 90 ms」，共 8 轮。抓取方式：Perfetto frametimeline + framestats；`simpleperf -t <launcher> -g -f 4000` 用同样负载、6 轮。
+
+| | 修复前（fast0） | 卡片池 64（fast1） |
+|---|---|---|
+| 卡顿帧（gfxinfo） | 5.64% | 4.64% |
+| 99 分位 | 34 ms | 30 ms |
+| 手势起点的 `applyLoadPlan` | ≈25 ms（其中 inflate ≈13 ms） | ≈21 ms（无 inflate） |
+
+手势开始时主线程上的大块工作（每次手势各一份）：
+
+- **`RecentsView.applyLoadPlan`**：每次启动之后任务列表的 change id 都会变，下一次手势就把全部卡片拆下再装回（29 个任务）。卡片池原本只有 20 个，多出的 9 张每次都要现场 inflate。`LauncherGestureLeanHook` 把池扩到 64。现在剩下的开销：`removeAllViews` ≈8 ms（`onViewRemoved` → 回收）、bind + `addView` ≈9 ms、`cleanupStates` ≈2.5 ms。顺序与集合都没变时，可以只重新 bind、不拆装，估计能省 ≈10 ms；但要重写 Nothing 版 `applyLoadPlan` 的一部分（桌面任务、分屏、running / focused 状态），暂未做。
+- **按下（`OtherActivityInputConsumer.DOWN`，≈12 ms，加上 ≈6 ms 的 `notifyAnimEnd`）**：
+  - 新手势 `onConsumerAboutToBeSwitched` → `endRunningWindowAnim`，同步收尾上一个关闭动画：`FloatingIconView.fastFinish` → `RectFSpringAnim.end` → `StateManager` 的结束回调 → `LauncherRecentsView.reset`（每张卡片一次 `cancelJobs`）、`NTLauncher.onStateSetEnd`（含一次无障碍事件）。
+  - 然后 `onGestureStarted` → `prepareRecentsUI` → `goToState(BACKGROUND_APP)`，再加上 `initWhenReady` / `buildAnimationController`。
+  - 这些都是打断的固有工作，没有像卡片池那样的明显浪费。
+- **渲染线程**：每帧平均 ≈2 ms（`drawLayer [Workspace]` ≈0.56 ms，Vulkan 提交 ≈0.5 ms），不是瓶颈。但同一帧里后画的窗口要等它：`draw-VRI[SearchLauncher]` 共等 953 ms / 2440 次，`Taskbar` 共等 343 ms / 1799 次，启动图标图层 121 ms / 48 次（≈2.5 ms 一次，都在启动的头几帧）。
+
+原生启动器对照（trace 标志 `N`）还没跑：手机锁屏后无法继续解锁才能跑的实验。
+
+启动图标图层先于启动器遍历（`LauncherGestureLeanHook.taskbarFirst` 扩展到 `LaunchIconLift.TITLE` 的窗口）：代码已写好并编译通过，但还没上手机验证，未提交。
