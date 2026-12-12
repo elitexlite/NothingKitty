@@ -74,6 +74,9 @@ object LauncherGestureLeanHook : Hook {
         runCatching { taskViewPool(ctx) }
             .onFailure { ctx.logError("Recents: task view pool left at its size", it) }
 
+        runCatching { recentsPreload(ctx) }
+            .onFailure { ctx.logError("Recents: no preload while stopped", it) }
+
         runCatching { aiWidgetSurfaceAlpha(ctx) }
             .onFailure { ctx.logError("AI widget: surface alpha left as is", it) }
         runCatching { aiWidgetQuietLog(ctx) }
@@ -103,6 +106,44 @@ object LauncherGestureLeanHook : Hook {
                 }.onFailure { ctx.logError("Recents: task view pool not grown", it) }
                 result
             }
+        }
+    }
+
+    private const val PRELOAD_DELAY_MS = 400L
+
+    /**
+     * `RecentsView.reset` (every return home) marks the applied task list stale
+     * (`mAppliedTaskListChangeId = -1`), so the next gesture always rebuilds every card
+     * (`updateTaskStackListenerState` → `reloadIfNeeded` → `applyLoadPlan`, ≈20 ms with 29 tasks)
+     * a few frames into the swipe, even when nothing changed. While the launcher is stopped (an
+     * app in front, no launcher frames) it loads the list itself, so a gesture finds it valid
+     * unless the task stack changed since.
+     */
+    private fun recentsPreload(ctx: HookContext) {
+        val launcher = ctx.findClass("com.android.launcher3.Launcher")
+        val overview = launcher.getMethod("getOverviewPanel")
+        val recents = ctx.findClass("com.android.quickstep.views.RecentsView")
+        val reload = recents.getMethod("reloadIfNeeded")
+        val gesture = recents.getDeclaredField("mActiveGestureGroupedTaskInfo").apply { isAccessible = true }
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        var stopped: java.lang.ref.WeakReference<Any>? = null
+        val run = Runnable {
+            val l = stopped?.get() ?: return@Runnable
+            val view = overview.invoke(l) ?: return@Runnable
+            if (gesture.get(view) != null) return@Runnable
+            reload.invoke(view)
+        }
+        ctx.module.hook(launcher.getDeclaredMethod("onStop")).intercept { chain ->
+            val result = chain.proceed()
+            stopped = java.lang.ref.WeakReference(chain.thisObject)
+            main.removeCallbacks(run)
+            main.postDelayed(run, PRELOAD_DELAY_MS)
+            result
+        }
+        ctx.module.hook(launcher.getDeclaredMethod("onStart")).intercept { chain ->
+            stopped = null
+            main.removeCallbacks(run)
+            chain.proceed()
         }
     }
 

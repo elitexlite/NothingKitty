@@ -343,3 +343,10 @@ WM 显示的时机：保留的 surface 能不能立刻显示，取决于 WM 什�
 - 8 次亚马逊启动逐帧检查，没有缺图标的帧。
 
 原生启动器对照（trace 标志 `N`，同一负载）：卡顿帧 4.91%，99 分位 36 ms。它的按下（≈22 ms）和 `applyLoadPlan`（25–40 ms，含 inflate）同样存在，所以这些停顿原生就有，不是模块带来的。
+
+停止时预载卡片列表（`LauncherGestureLeanHook.recentsPreload`）：每次回到桌面 `RecentsView.reset()` 都把 `mAppliedTaskListChangeId` 置 −1，下一次手势开始（`updateTaskStackListenerState` → `reloadIfNeeded`）必然重建全部卡片，即使任务列表没变。钩子在 `Launcher.onStop` 后 400 ms（启动器已不画任何东西）先调用一次 `reloadIfNeeded`，手势开始时列表已是最新，就不再重建。正常使用负载（点开亚马逊 → 2 s → 上滑回桌面，12 次）：
+- 改前每个手势开始都有一次 `applyLoadPlan`（≈5 ms，卡片池够大后已无 inflate）；改后 12 次全部移到停止后 ≈400 ms，手势开始时一次也没有。
+- 按下后 150 ms 内主线程运行时间平均 92.8 → 87.7 ms；最长的单个切片（按下分发，≈15 ms）不变。
+- 预载本身在后台跑 7–17 ms，此时前台是应用，不影响启动器的帧。
+- 高速连续打断时几乎没用：启动还没停下就被打断，启动器没有机会进入停止状态。
+- 预载后最近任务卡片顺序正确（当前应用居中，上一个在左边）。
