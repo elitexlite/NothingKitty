@@ -241,6 +241,21 @@ internal object LauncherTrace {
                     chain.proceed()
                 }
             }
+            // Blur regions (BackgroundBlurDrawable: radius, alpha, l, t, r, b, …) below 2300 px:
+            // the hotseat's frosted search box, per surface.
+            runCatching {
+                val m = t.getDeclaredMethod("setBlurRegions", sc, Array<FloatArray>::class.java)
+                ctx.module.hook(m).intercept { chain ->
+                    @Suppress("UNCHECKED_CAST")
+                    val regions = chain.getArg(1) as? Array<FloatArray>
+                    val low = regions?.filter { it.size >= 6 && it[3] > 2300f }.orEmpty()
+                    if (low.isNotEmpty() || regions.isNullOrEmpty()) log {
+                        "SF regions ${name(chain.getArg(0))} n=${regions?.size ?: 0} " +
+                            low.joinToString(" ") { "[r${it[0].toInt()} a${"%.2f".format(it[1])} ${it[2].toInt()},${it[3].toInt()},${it[4].toInt()},${it[5].toInt()}]" }
+                    }
+                    chain.proceed()
+                }
+            }.onFailure { ctx.logError("TRACE blur regions", it) }
             val apply = t.getMethod("apply")
             ctx.module.hook(apply).intercept { chain ->
                 log { "SF apply t@${System.identityHashCode(chain.thisObject)}" }
