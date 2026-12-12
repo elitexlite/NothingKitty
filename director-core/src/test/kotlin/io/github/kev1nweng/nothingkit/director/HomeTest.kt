@@ -592,6 +592,29 @@ class HomeTest {
     }
 
     @Test
+    fun overviewFromHomeHasTheScaleOfOverviewFromAnApp() {
+        frames(20)
+        send(Ev.HOME_SWIPE_START)
+        assertFalse("a drag of the state is the host's", h.ownsScale)
+        input.hostScale = 0.97
+        frames(150)
+        send(Ev.PAUSE_CHANGED, flag = true)
+        send(Ev.STATE_TRANSITION, arg = LauncherState.OVERVIEW.ordinal)
+        assertEquals(HomeDemand.OVERVIEW, h.director.demand)
+        assertTrue("taken from where it is drawn", h.ownsScale)
+        var last = input.scaleShown
+        var maxStep = 0.0
+        repeat(600) {
+            input.hostScale = maxOf(0.72, input.hostScale - 0.01) // the host's own overview scale
+            frames(1)
+            maxStep = maxOf(maxStep, kotlin.math.abs(input.scaleShown - last))
+            last = input.scaleShown
+        }
+        assertEquals(Home.AWAY_SCALE, input.scaleShown, 1e-3)
+        assertTrue("max step ${'$'}maxStep", maxStep < 0.01)
+    }
+
+    @Test
     fun aPredictiveBackKeepsHomeBackUntilItsCloseComesHome() {
         underApp()
         send(Ev.BACK_DRAG_START)

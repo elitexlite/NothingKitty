@@ -273,8 +273,11 @@ class Home(val director: Director, val journal: Journal? = null) {
             blurTaken = false
             blurTarget = Double.NaN
         }
-        // The same demands push the home screen back (Switcher keeps it where it is).
-        if (blursFull(d) && !ownsScale) {
+        // The same demands push the home screen back (Switcher keeps it where it is), and so does
+        // overview: its icons show blurred under the cards (the home layer), so it has one scale
+        // however it was entered (from home the host's own overview scale, 0.72, showed there,
+        // from an app ours).
+        if ((blursFull(d) || d == HomeDemand.OVERVIEW) && !ownsScale) {
             ownsScale = true
             scaleTaken = false
             scaleTarget = Double.NaN
@@ -571,10 +574,9 @@ class Home(val director: Director, val journal: Journal? = null) {
             blurRadius.value(clock.motionNanos) != blurTarget)
 
     /**
-     * Back behind apps (Away, Peek, parked) on iOS's leave spring, home on one over-damped spring
-     * (the shipped spring + exponential tail within 4%, [HomeScaleClaimTest]); the switcher and
-     * overview keep it where it is (the icons are hidden there, and overview → home then zooms
-     * in with the fade, §2.4). Decisions while covered are unseen: they jump (not merely while stopped: a
+     * Back behind apps (Away, Peek, parked) and in overview on iOS's leave spring, home on one
+     * over-damped spring (the shipped spring + exponential tail within 4%, [HomeScaleClaimTest]);
+     * the switcher keeps it where it is (overview → home zooms in with the fade, §2.4). Decisions while covered are unseen: they jump (not merely while stopped: a
      * close's first frames may come before the launcher's onStart). Handed back at home
      * once the state agrees at rest, at once to a drag of the state ([syncOwnership]).
      */
@@ -585,7 +587,7 @@ class Home(val director: Director, val journal: Journal? = null) {
             scaleTarget = Double.NaN
         }
         val to = when (d) {
-            HomeDemand.AWAY, HomeDemand.PEEK, HomeDemand.PARKED -> AWAY_SCALE
+            HomeDemand.AWAY, HomeDemand.PEEK, HomeDemand.PARKED, HomeDemand.OVERVIEW -> AWAY_SCALE
             HomeDemand.HOME -> 1.0
             else -> Double.NaN // keep
         }
