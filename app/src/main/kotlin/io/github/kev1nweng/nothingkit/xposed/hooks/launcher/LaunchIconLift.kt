@@ -24,6 +24,8 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  * top in the drag layer, its matrix, its alpha). Main thread.
  */
 internal object LaunchIconLift {
+    const val TITLE = "NothingKit launch icon"
+
     private class Lift(
         val host: SurfaceControlViewHost,
         val context: Context,
@@ -308,7 +310,7 @@ internal object LaunchIconLift {
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT,
-        ).apply { title = "NothingKit launch icon" }
+        ).apply { title = TITLE }
         // No input channel: the layer covers the window and must never take touches.
         runCatching {
             val f = WindowManager.LayoutParams::class.java.getField("inputFeatures")

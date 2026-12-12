@@ -41,7 +41,10 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  * launcher's frame, ≈2.5 ms of the main thread per frame (≈3 s in a 70 s run of launches and
  * swipes; 18 of 46 frames that missed their deadline would have made it without the wait). The
  * taskbar's traversal now runs first when both are due in the same frame, so it syncs while the
- * RenderThread is free and the launcher's sync only waits for the taskbar's tiny frame.
+ * RenderThread is free and the launcher's sync only waits for the taskbar's tiny frame. The launch
+ * icon layers (`LaunchIconLift`) go first too: each of their draws at a launch's start waited
+ * ≈2.5 ms for the launcher's frame (and their buffer reached SurfaceFlinger after the launcher's,
+ * which by then had stopped drawing the icon).
  *
  * And the recents cards. `RecentsView.applyLoadPlan` runs whenever the task list changed since the
  * last load, which every launch and every app brought to the front does: at the next gesture it
@@ -166,24 +169,45 @@ object LauncherGestureLeanHook : Hook {
             return found
         }
 
+        // Launch icon layers (`LaunchIconLift`, a pool of up to three SurfaceControlViewHosts on this
+        // thread): their few draws at a launch's start waited ≈2.5 ms each for the RenderThread to
+        // finish the launcher's frame. Known once seen; classified once per root.
+        val kinds = java.util.WeakHashMap<Any, Boolean>()
+        val lifts = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
+        fun isLift(root: Any): Boolean = kinds.getOrPut(root) {
+            ((attrs.get(root) as? android.view.WindowManager.LayoutParams)?.title?.toString() == LaunchIconLift.TITLE)
+                .also { if (it) lifts.add(root) }
+        }
+
+        fun runFirst(root: Any, frameTime: Any?) {
+            runningFirst = true
+            try {
+                doTraversal.invoke(root, frameTime)
+            } catch (e: java.lang.reflect.InvocationTargetException) {
+                throw e.cause ?: e
+            } finally {
+                runningFirst = false
+            }
+        }
+
         ctx.module.hook(doTraversal).intercept { chain ->
-            if (!runningFirst) {
+            val self = chain.thisObject
+            if (!runningFirst && self != null && !isLift(self)) {
+                val thread = Thread.currentThread()
                 val bar = taskbar()
-                if (bar != null && bar !== chain.thisObject && scheduled.getBoolean(bar) && owner.get(bar) === Thread.currentThread()) {
-                    runningFirst = true
-                    try {
-                        doTraversal.invoke(bar, chain.getArg(0))
-                    } catch (e: java.lang.reflect.InvocationTargetException) {
-                        throw e.cause ?: e
-                    } finally {
-                        runningFirst = false
+                if (bar != null && bar !== self && scheduled.getBoolean(bar) && owner.get(bar) === thread) {
+                    runFirst(bar, chain.getArg(0))
+                }
+                if (self !== bar && lifts.isNotEmpty()) {
+                    for (lift in lifts.toTypedArray()) {
+                        if (lift != null && scheduled.getBoolean(lift) && owner.get(lift) === thread) runFirst(lift, chain.getArg(0))
                     }
                 }
             }
             chain.proceed()
         }
         runCatching { ctx.deoptimize(Class.forName("android.view.ViewRootImpl\$TraversalCallback").getDeclaredMethod("onVsync", android.view.Choreographer.FrameData::class.java)) }
-        ctx.log("Taskbar traverses before the launcher in a shared frame")
+        ctx.log("Taskbar and launch icon layers traverse before the launcher in a shared frame")
     }
 
     private const val AI_WIDGET_PACKAGE = "com.nothing.aiwidget."

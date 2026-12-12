@@ -335,6 +335,11 @@ WM 显示的时机：保留的 surface 能不能立刻显示，取决于 WM 什�
   - 这些都是打断的固有工作，没有像卡片池那样的明显浪费。
 - **渲染线程**：每帧平均 ≈2 ms（`drawLayer [Workspace]` ≈0.56 ms，Vulkan 提交 ≈0.5 ms），不是瓶颈。但同一帧里后画的窗口要等它：`draw-VRI[SearchLauncher]` 共等 953 ms / 2440 次，`Taskbar` 共等 343 ms / 1799 次，启动图标图层 121 ms / 48 次（≈2.5 ms 一次，都在启动的头几帧）。
 
-原生启动器对照（trace 标志 `N`）还没跑：手机锁屏后无法继续解锁才能跑的实验。
 
-启动图标图层先于启动器遍历（`LauncherGestureLeanHook.taskbarFirst` 扩展到 `LaunchIconLift.TITLE` 的窗口）：代码已写好并编译通过，但还没上手机验证，未提交。
+启动图标图层先于启动器遍历（`LauncherGestureLeanHook.taskbarFirst` 扩展到标题为 `LaunchIconLift.TITLE` 的窗口）：
+- 图层每次绘制的等待从 2.5 ms 降到 1.0 ms（48 → 43 次）。
+- 但启动器和任务栏的等待相应增加，主线程总等待不变（1417 → 1445 ms），卡顿帧 4.64% → 4.32%，在误差内。
+- 收获在于图层的缓冲区先于启动器那一帧送到 SurfaceFlinger，而启动器那一帧已经不再画图标。
+- 8 次亚马逊启动逐帧检查，没有缺图标的帧。
+
+原生启动器对照（trace 标志 `N`，同一负载）：卡顿帧 4.91%，99 分位 36 ms。它的按下（≈22 ms）和 `applyLoadPlan`（25–40 ms，含 inflate）同样存在，所以这些停顿原生就有，不是模块带来的。
