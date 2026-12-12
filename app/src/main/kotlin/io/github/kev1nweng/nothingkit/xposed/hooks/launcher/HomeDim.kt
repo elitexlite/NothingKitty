@@ -65,6 +65,9 @@ internal object HomeDim {
      * While a flight's window was evaluated this frame or the last: how far the home screen is
      * covered by it, 0–1 on the dim's curves, else null ([DirectorDrive] binds the blur to it).
      */
+    /** The flight [flightCover] follows is a close (its window only uncovers the home screen). */
+    fun flightClosing(): Boolean = flightP >= 0f && frameNo - flightFrame <= 1 && !flightOpening
+
     fun flightCover(): Float? =
         if (flightP >= 0f && frameNo - flightFrame <= 1) (if (flightOpening) openCurve(flightP) else closeCurve(flightP)) else null
 

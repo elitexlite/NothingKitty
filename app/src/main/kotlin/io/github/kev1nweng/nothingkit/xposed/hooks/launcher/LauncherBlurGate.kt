@@ -344,7 +344,17 @@ internal object LauncherBlurGate {
                 unify.update(chain.thisObject, !applyingDrawer && (!applyingArrange || leftover) && overview !in states)
             }.onFailure { ctx.logError("One-layer launcher blur failed", it) }
             try {
-                chain.proceed()
+                // The third argument skips a radius change under 1dp (3 px here) and catches up
+                // only at the full radius: with the blur bound to the window's spring, whose tail
+                // is slow, an open sat at 84 and 87 px for ≈100–200 ms each and then stepped to 90.
+                // Outside the drawer every change is applied (each frame writes a blur anyway).
+                if (!applyingDrawer && chain.getArg(2) == true) {
+                    val args = chain.args.toTypedArray()
+                    args[2] = false
+                    chain.proceed(args)
+                } else {
+                    chain.proceed()
+                }
             } finally {
                 applyingDrawer = outer
                 applyingFromOverview = outerOverview

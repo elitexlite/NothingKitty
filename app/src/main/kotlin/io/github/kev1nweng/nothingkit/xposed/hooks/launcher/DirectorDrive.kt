@@ -251,8 +251,12 @@ internal object DirectorDrive {
      * start and end.
      */
     private fun boundBlur(channel: Float, now: Long): Float {
-        val goal = HomeDim.flightCover() ?: channel
         val last = blurShown
+        // A close only uncovers the home screen: its curve starts at the full radius, and under
+        // an app the radius may rest short of it (81–87 px seen), so it rose for ≈45 ms first.
+        val goal = (HomeDim.flightCover() ?: channel).let {
+            if (HomeDim.flightClosing() && !last.isNaN() && blurValid && it > last) last else it
+        }
         val dt = ((now - blurShownNanos) / 1e9).coerceIn(0.0, 0.05)
         blurShownNanos = now
         val shown = if (last.isNaN() || !blurValid) goal else (goal + (last - goal) * kotlin.math.exp(-dt / BLUR_BIND_TAU)).toFloat()
@@ -454,8 +458,11 @@ internal object DirectorDrive {
                 LauncherBlurGate.reapply()
             }
         } else {
+            // Handed back: the host's radius is applied now. It re-applies only when its depth
+            // moves, and a close's depth had settled: our last radius (1 px) stayed at rest.
+            val handedBack = blurValid
             blurValid = false
-            if (LauncherBlurGate.timedClear) LauncherBlurGate.reapply()
+            if (handedBack || LauncherBlurGate.timedClear) LauncherBlurGate.reapply()
         }
         tip = home.tip.value(t).toFloat()
         val sw = root?.width?.toFloat() ?: 0f
