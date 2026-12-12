@@ -102,19 +102,53 @@ internal object HomeLayer {
         ctx.module.hook(cell.getDeclaredMethod("dispatchDraw", android.graphics.Canvas::class.java)).intercept { chain ->
             if (shown && covers(chain.thisObject as View)) null else chain.proceed()
         }
+        // The window's regions dispatched (RenderThread): a held hand-back may clear the layer's.
+        runCatching {
+            val vri = Class.forName("android.view.ViewRootImpl")
+            val m = vri.getDeclaredMethod("dispatchBlurRegions", Array<FloatArray>::class.java, Long::class.javaPrimitiveType)
+            ctx.module.hook(m).intercept { chain ->
+                if (regionHoldSince >= 0 && (chain.getArg(0) as? Array<*>)?.isNotEmpty() == true) {
+                    val root = decor?.let { runCatching { getViewRootOf(it) }.getOrNull() }
+                    if (root == null || root === chain.thisObject) windowRegionsSeen = true
+                }
+                chain.proceed()
+            }
+        }.onFailure { ctx.logError("Home layer: no region dispatch hook (hand-backs hold the layer's regions 100 ms)", it) }
         on = true
         ctx.log("Home layer on")
     }
 
     /**
-     * While the icons are (or are about to be) drawn by the layer, Lucent's frosted cards in them
-     * put their blur regions on the layer's own surface (its view root): a region belongs to the
-     * surface of the view root it was made for, and the launcher window's would sit at the card's
-     * unscaled place there, not under the layer's content. On the layer it scales with the icons
-     * and blurs what is under the layer, as the window's did: the same look on both sides.
+     * While the layer shows the icons, Lucent's frosted cards in them blur through regions the
+     * layer sets itself on [regionSurface] (a sibling right under its content, given the layer's
+     * scale, position and alpha, so they blur what is under the layer, as the window's did), placed from each card's own RenderNode
+     * matrix and its views' layout up to the drawn child ([placeRegions]); the window's
+     * `BackgroundBlurDrawable` is not drawn meanwhile. A `BackgroundBlurDrawable` of the layer's
+     * view root instead was placed by whichever tree last drew the card's node (the window also
+     * drew it while the layer was prepared): a second region on the layer at the window's scaled
+     * place, kept until either tree re-recorded the card, accumulating over time.
      */
-    /** 0: regions in the window only; 1: also on the layer (being prepared); 2: on the layer only. */
+    /** 0: the window draws the cards' regions; 2: the layer sets them. */
     @Volatile private var frost = 0
+
+    /** An effect layer under the layer's content carrying the cards' blur regions. */
+    private var regionSurface: SurfaceControl? = null
+    private var sentRegions: Array<FloatArray> = emptyArray()
+    /**
+     * At a hand-back the window's regions reach SurfaceFlinger a frame or two after the frame that
+     * hides the layer (`BackgroundBlurDrawable` dispatches them from the RenderThread draw of the
+     * card's next recording): the layer's are kept until the window dispatched its own
+     * ([windowRegionsSeen], set from `ViewRootImpl.dispatchBlurRegions`), at most
+     * [REGION_HOLD_MAX_MS]; only for a hand-back at rest (scale and alpha 1), where both sit at
+     * the same place. Cleared at once they left the cards unblurred for those frames.
+     */
+    @Volatile private var regionHoldSince = -1L
+    private val getViewRootOf: (View) -> Any? = { v -> View::class.java.getMethod("getViewRootImpl").invoke(v) }
+    @Volatile private var windowRegionsSeen = false
+    private const val REGION_HOLD_MAX_MS = 100L
+    private val setBlurRegions by lazy {
+        SurfaceControl.Transaction::class.java.getDeclaredMethod("setBlurRegions", SurfaceControl::class.java, Array<FloatArray>::class.java)
+    }
 
     private fun underHome(view: View): Boolean {
         var v: View? = view
@@ -125,12 +159,8 @@ internal object HomeLayer {
         return false
     }
 
-    fun frostLayerRoot(view: View): Pair<Any, Boolean>? {
-        if (frost == 0 || !underHome(view)) return null
-        val p = proxy ?: return null
-        val root = runCatching { getViewRoot.invoke(p) }.getOrNull() ?: return null
-        return root to (frost == 2)
-    }
+    /** Whether [view]'s card is drawn by the layer, which sets its region (its window region is not drawn). */
+    fun drawnByLayer(view: View): Boolean = frost == 2 && underHome(view)
 
     /** The views the layer draws from (their own and their ancestors' alpha / visibility are skipped). */
     fun frostAlphaRoot(view: View): Boolean {
@@ -144,6 +174,9 @@ internal object HomeLayer {
     private fun setFrost(mode: Int) {
         if (frost == mode) return
         frost = mode
+        // The window's regions change in this very frame (a hand-over runs during its draw,
+        // after the pre-draw pass that updates them).
+        LucentLiveBlurLauncherHook.syncNow()
         val w = proxy?.width?.takeIf { it > 0 } ?: decor?.width ?: return
         forEachDrawn(w) { v, _, _ -> invalidateTree(v) }
     }
@@ -193,7 +226,7 @@ internal object HomeLayer {
                 main.postDelayed(releaseAtRest, RELEASE_AT_REST_MS)
                 releasePosted = true
             }
-            if (wanted && !shown) setFrost(1) else if (!wanted && !shown) setFrost(0)
+            if (!wanted && !shown) setFrost(0)
             if (wanted != shown) decor?.invalidate()
         }.onFailure { fail(it) }
     }
@@ -340,7 +373,21 @@ internal object HomeLayer {
         val a = followAlpha(if (shown) 1f - 0.4f * DirectorDrive.cardsShown() else 1f, shown)
         if (alphaShown != alphaGoal) d.postInvalidateOnAnimation()
         val surfacesChanged = surfacesChanged()
-        if (!surfacesChanged && placedBase === base && placedCarrier === carrier && sentShown == shown && s == lastScale && a == lastAlpha && px == lastPx && py == lastPy) return
+        var regions = placeRegions(d.width)
+        if (regions.isEmpty() && sentRegions.isNotEmpty() && !shown) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (regionHoldSince < 0 && sentShown && lastScale == 1f && lastAlpha == 1f && s == 1f) {
+                regionHoldSince = now
+                windowRegionsSeen = false
+            }
+            if (regionHoldSince >= 0 && !windowRegionsSeen && now - regionHoldSince < REGION_HOLD_MAX_MS) {
+                regions = sentRegions
+                d.postInvalidateOnAnimation()
+            }
+        }
+        if (regions.isEmpty() || shown) regionHoldSince = -1L
+        val regionsChanged = !sameRegions(regions, sentRegions)
+        if (!surfacesChanged && !regionsChanged && placedBase === base && placedCarrier === carrier && sentShown == shown && s == lastScale && a == lastAlpha && px == lastPx && py == lastPy) return
         val t = SurfaceControl.Transaction()
         if (surfacesChanged) if (shown) moveSurfaces(t, sc) else restoreSurfaces(t)
         if (placedBase !== base || placedCarrier !== carrier) {
@@ -348,6 +395,10 @@ internal object HomeLayer {
             // overview's live tile (the app's task, under the whole launcher window).
             t.reparent(sc, base)
             if (carrier === base) t.setLayer(sc, -2) else setRelativeLayer.invoke(t, sc, carrier, -2)
+            regionSurface?.takeIf { it.isValid }?.let { rs ->
+                t.reparent(rs, base)
+                if (carrier === base) t.setLayer(rs, -3) else setRelativeLayer.invoke(t, rs, carrier, -3)
+            }
             LauncherTrace.write("H layer under ${if (carrier === base) "window" else carrier}")
             placedBase = base
             placedCarrier = carrier
@@ -356,12 +407,98 @@ internal object HomeLayer {
         t.setPosition(sc, px - s * px, py - s * py)
         t.setAlpha(sc, a)
         t.setVisibility(sc, shown)
+        regionSurface?.takeIf { it.isValid }?.let { rs ->
+            t.setScale(rs, s, s)
+            t.setPosition(rs, px - s * px, py - s * py)
+            t.setAlpha(rs, a)
+        }
+        if (regionsChanged) {
+            regionSurface?.takeIf { it.isValid }?.let { rs ->
+                runCatching { setBlurRegions.invoke(t, rs, regions) }.onFailure { ctx.logError("Home layer: blur regions not set", it) }
+            }
+            sentRegions = regions
+        }
         lastScale = s
         lastAlpha = a
         lastPx = px
         lastPy = py
         sentShown = shown
         withFrame(d, t)
+    }
+
+    private val regionMatrix = android.graphics.Matrix()
+    private val regionRect = android.graphics.RectF()
+    private val drawnAt = java.util.IdentityHashMap<View, Long>()
+
+    /**
+     * The frosted cards' blur regions in the layer's px while it shows them: each card's matrix
+     * and bounds in its owner's RenderNode, then up the views (their matrix, layout position less
+     * the parent's scroll) to the child the layer draws at its own place (whose own alpha and
+     * transform the layer skips, as it does for the content). Empty while hidden.
+     */
+    private fun placeRegions(width: Int): Array<FloatArray> {
+        if (!shown || frost != 2) return emptyArray()
+        drawnAt.clear()
+        forEachDrawn(width) { v, x, y -> drawnAt[v] = (java.lang.Float.floatToRawIntBits(x).toLong() shl 32) or (java.lang.Float.floatToRawIntBits(y).toLong() and 0xffffffffL) }
+        val out = ArrayList<FloatArray>()
+        LucentLiveBlurLauncherHook.forEachCard { owner, local, bounds, corner, paintAlpha, radius ->
+            val m = regionMatrix
+            m.set(local)
+            var alpha = paintAlpha / 255f
+            var v: View = owner
+            var at: Long? = null
+            while (true) {
+                at = drawnAt[v]
+                if (at != null) break
+                if (v.visibility != View.VISIBLE) return@forEachCard
+                alpha *= v.alpha * v.transitionAlpha
+                val parent = v.parent as? View ?: return@forEachCard
+                if (!v.matrix.isIdentity) m.postConcat(v.matrix)
+                m.postTranslate((v.left - parent.scrollX).toFloat(), (v.top - parent.scrollY).toFloat())
+                v = parent
+            }
+            if (alpha <= 0f || radius <= 0) return@forEachCard
+            m.postTranslate(java.lang.Float.intBitsToFloat((at!! ushr 32).toInt()), java.lang.Float.intBitsToFloat(at.toInt()))
+            regionRect.set(bounds)
+            m.mapRect(regionRect)
+            val c = m.mapRadius(corner)
+            val layout = regionLayout
+            if (layout == 0) return@forEachCard
+            val r = FloatArray(layout)
+            r[0] = radius.toFloat()
+            r[1] = alpha.coerceIn(0f, 1f)
+            r[2] = regionRect.left
+            r[3] = regionRect.top
+            r[4] = regionRect.right
+            r[5] = regionRect.bottom
+            for (i in 6 until layout) r[i] = c
+            out.add(r)
+        }
+        drawnAt.clear()
+        return out.toTypedArray()
+    }
+
+    /**
+     * Floats per region `nativeSetBlurRegions` reads (`BackgroundBlurDrawable.BlurRegion.toFloatArray`):
+     * 14 on Android 17 (an x and y radius per corner), 10 before; 0 if neither matches. A short
+     * array is an exception inside JNI, which aborts the process: never guessed.
+     */
+    private val regionLayout: Int by lazy {
+        runCatching {
+            val c = Class.forName("com.android.internal.graphics.drawable.BackgroundBlurDrawable\$BlurRegion")
+            val names = c.declaredFields.map { it.name }.toSet()
+            when {
+                "cornerRadiusTLY" in names && "cornerRadiusBRY" in names -> 14
+                "cornerRadiusTL" in names && "cornerRadiusBR" in names -> 10
+                else -> 0
+            }
+        }.getOrDefault(0).also { ctx.log("Home layer: blur region layout $it floats") }
+    }
+
+    private fun sameRegions(a: Array<FloatArray>, b: Array<FloatArray>): Boolean {
+        if (a.size != b.size) return false
+        for (i in a.indices) if (!a[i].contentEquals(b[i])) return false
+        return true
     }
 
     private var alphaShown = 1f
@@ -619,11 +756,17 @@ internal object HomeLayer {
             newHost.release()
             return false
         }
+        val rs = runCatching {
+            val b = SurfaceControl.Builder().setName("NothingKit home layer regions").setHidden(false)
+            runCatching { SurfaceControl.Builder::class.java.getMethod("setEffectLayer").invoke(b) }
+            b.build()
+        }.onFailure { ctx.logError("Home layer: no region surface", it) }.getOrNull()
         SurfaceControl.Transaction().use { t ->
             t.setVisibility(sc, false)
             LauncherBlurGate.dimBase()?.first?.let { base ->
                 t.reparent(sc, base)
                 t.setLayer(sc, -2)
+                rs?.let { t.reparent(it, base); t.setLayer(it, -3) }
                 placedBase = base
                 placedCarrier = base
             }
@@ -632,6 +775,8 @@ internal object HomeLayer {
         sentShown = false
         host = newHost
         surface = sc
+        regionSurface = rs
+        sentRegions = emptyArray()
         proxy = newProxy
         token = d.windowToken
         width = w
@@ -647,6 +792,9 @@ internal object HomeLayer {
         ctx.log("Home layer: layer $why")
         LauncherTrace.write("H layer $why")
         surface?.takeIf { it.isValid }?.let { sc -> runCatching { SurfaceControl.Transaction().use { it.reparent(sc, null).apply() } } }
+        regionSurface?.takeIf { it.isValid }?.let { rs -> runCatching { SurfaceControl.Transaction().use { it.reparent(rs, null).apply() }; rs.release() } }
+        regionSurface = null
+        sentRegions = emptyArray()
         runCatching { current.release() }
         host = null
         surface = null

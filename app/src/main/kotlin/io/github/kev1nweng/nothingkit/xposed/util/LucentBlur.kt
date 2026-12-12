@@ -63,12 +63,14 @@ class LucentBlur(
      */
     private val fadeInMs: Long = 0,
     /**
-     * A second view root for [view]'s region, or null: the launcher's home layer (`HomeLayer`)
-     * draws the icons in a layer of its own, whose regions must sit on that layer (scaled with
-     * it, under its content). The pair's second: draw only there (the layer shows the card), else
-     * in both (the layer is being prepared while the window still shows the card).
+     * Whether [view]'s card is drawn by another surface now (the launcher's home layer, `HomeLayer`,
+     * which sets that card's region on its own surface from [forEachCard]): its window region is
+     * then not drawn. A region is placed by whichever tree last drew its RenderNode but belongs to
+     * the view root it was made for; with one region per view root the card's node, drawn by both
+     * the window and the layer, put a second region on the layer at the window's scaled place
+     * (stale until either tree re-recorded it, so its offset and life varied from time to time).
      */
-    private val layerRootOf: ((View) -> Pair<Any, Boolean>?)? = null,
+    private val drawnElsewhere: ((View) -> Boolean)? = null,
     /** Views whose own alpha and ancestors' don't reach the region (the home layer draws from them down). */
     private val alphaRoot: ((View) -> Boolean)? = null,
 ) {
@@ -85,6 +87,9 @@ class LucentBlur(
         /** The rim's strength as the owner's display list last drew it. */
         var drawnRim = 1f
         var corner = Float.NaN
+        /** The canvas matrix and bounds it was last drawn at, in its owner's RenderNode (tree independent). */
+        val local = android.graphics.Matrix()
+        val bounds = Rect()
     }
 
     /**
@@ -229,24 +234,10 @@ class LucentBlur(
                         blur.corner = corner
                     }
                     apply(self, blur, view, null)
-                    val layer = layerRootOf?.invoke(view)
-                    if (layer == null) {
-                        layerBlurs.remove(self)
-                    } else {
-                        var extra = layerBlurs[self]
-                        if (extra == null || extra.viewRoot !== layer.first) {
-                            extra = Blur(layer.first, newBlur(layer.first), access, WeakReference(view))
-                            layerBlurs[self] = extra
-                        }
-                        extra.drawable.bounds = self.bounds
-                        if (corner != extra.corner) {
-                            setCorner.invoke(extra.drawable, corner)
-                            extra.corner = corner
-                        }
-                        follow(blur, extra)
-                        extra.drawable.draw(canvas)
-                    }
-                    if (layer?.second != true) blur.drawable.draw(canvas)
+                    @Suppress("DEPRECATION")
+                    canvas.getMatrix(blur.local)
+                    blur.bounds.set(self.bounds)
+                    if (drawnElsewhere?.invoke(view) != true) blur.drawable.draw(canvas)
                     // The view's own alpha reaches the rim through the canvas; the region's
                     // fade-in does not (the rim stood at full strength on a still clear card).
                     rim = rimOf(blur)
@@ -261,15 +252,17 @@ class LucentBlur(
         }
     }
 
-    /** Frosted drawable → its region on the home layer's surface ([layerRootOf]), following its own. */
-    private val layerBlurs = WeakHashMap<Drawable, Blur>()
-
-    private fun follow(blur: Blur, extra: Blur) {
-        if (extra.alpha == blur.alpha && extra.radius == blur.radius) return
-        extra.alpha = blur.alpha
-        extra.radius = blur.radius
-        extra.drawable.alpha = blur.alpha
-        setRadius.invoke(extra.drawable, blur.radius)
+    /**
+     * Every live card drawn in a window: its owner view, the matrix and bounds it is drawn at in
+     * the owner's RenderNode, its corner radius, the frosted paint's alpha (0–255) and the radius.
+     */
+    fun forEachCard(action: (owner: View, local: android.graphics.Matrix, bounds: Rect, corner: Float, paintAlpha: Int, radius: Int) -> Unit) {
+        for ((frosted, blur) in blurs) {
+            val view = blur.owner.get() ?: continue
+            if (!view.isAttachedToWindow || blur.radius < 0 || blur.corner.isNaN()) continue
+            val paintAlpha = (blur.access.paint.get(frosted) as Paint).alpha
+            action(view, blur.local, blur.bounds, blur.corner, paintAlpha, blur.radius)
+        }
     }
 
     /** SRC_OVER: its own SRC clears what the window drew below it. */
@@ -307,6 +300,11 @@ class LucentBlur(
         return blur.fade * t * t * (3f - 2f * t)
     }
 
+    /** Re-derives every region now (a card's drawing surface changed during this frame's draw). */
+    fun syncNow() {
+        runCatching { sync() }.onFailure { ctx.logError("Lucent live blur sync failed", it) }
+    }
+
     /** Before each frame: regions follow every alpha above them. */
     private fun sync() {
         if (blurs.isEmpty()) return
@@ -325,7 +323,6 @@ class LucentBlur(
                 }
                 if (!view.isAttachedToWindow) continue
                 if (apply(frosted, blur, view, passAlpha)) frosted.invalidateSelf()
-                layerBlurs[frosted]?.let { follow(blur, it) }
                 // The region's alpha needs no redraw, the rim does; and the launcher's cards have
                 // no View callback, so invalidateSelf reaches nobody (the rim stayed as last drawn:
                 // full, from the first frame of a fade-in).
@@ -339,6 +336,19 @@ class LucentBlur(
 
     /** Sets the region's alpha / radius; true if they changed. [memo]: see [passAlpha]. */
     private fun apply(frosted: Drawable, blur: Blur, view: View, memo: java.util.IdentityHashMap<View, Float>?): Boolean {
+        // Drawn by another surface that sets the card's region itself: this one is cleared at
+        // once (no fade state touched, so it is back in full when the window draws the card
+        // again). Its node, still drawn by that surface's tree until re-recorded, placed it there
+        // for a frame or two at that tree's (unscaled) place, over the other's.
+        if (drawnElsewhere?.invoke(view) == true) {
+            val r = if (suppressed) 0 else radius
+            if (blur.alpha == 0 && blur.radius == r) return false
+            blur.alpha = 0
+            blur.radius = r
+            blur.drawable.alpha = 0
+            setRadius.invoke(blur.drawable, r)
+            return true
+        }
         val paintAlpha = (blur.access.paint.get(frosted) as Paint).alpha
         val target = (paintAlpha * effectiveAlpha(view, memo)).toInt().coerceIn(0, 255)
         var fade = 1f

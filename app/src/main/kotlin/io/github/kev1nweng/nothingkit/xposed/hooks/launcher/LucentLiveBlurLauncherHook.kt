@@ -30,10 +30,20 @@ object LucentLiveBlurLauncherHook : Hook {
         engine?.appear(icon)
     }
 
+    /** Every live card drawn in the launcher's windows ([LucentBlur.forEachCard]). */
+    fun forEachCard(action: (android.view.View, android.graphics.Matrix, android.graphics.Rect, Float, Int, Int) -> Unit) {
+        engine?.forEachCard(action)
+    }
+
+    /** Every region re-derived now ([LucentBlur.syncNow]). */
+    fun syncNow() {
+        engine?.syncNow()
+    }
+
     override fun install(ctx: HookContext) {
         val engine = LucentBlur(ctx, softwareTintOnly = false, fadeInMs = FADE_IN_MS, accept = { _, _, view ->
             LucentBlur.activityOf(view.context) != null
-        }, layerRootOf = HomeLayer::frostLayerRoot, alphaRoot = HomeLayer::frostAlphaRoot)
+        }, drawnElsewhere = HomeLayer::drawnByLayer, alphaRoot = HomeLayer::frostAlphaRoot)
         this.engine = engine
         engine.hookClass()
         engine.watchBackgrounds()
