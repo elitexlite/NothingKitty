@@ -81,6 +81,7 @@ internal object HomeLayer {
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private var releasePosted = false
     private var obtainPosted = false
+    private var warmed = false
     private val releaseAtRest = Runnable {
         releasePosted = false
         if (on && !wanted && !shown && host != null) dropHost("released at rest")
@@ -198,6 +199,7 @@ internal object HomeLayer {
         on = false
         shown = false
         runCatching { rerecord() }
+        runCatching { SurfaceControl.Transaction().use { t -> restoreSurfaces(t); t.apply() } }
         runCatching { surface?.takeIf { it.isValid }?.let { SurfaceControl.Transaction().setVisibility(it, false).apply() } }
         shown = false
     }
@@ -282,8 +284,25 @@ internal object HomeLayer {
     /** During the launcher's draw: content redraw if the icons changed, the layer's state with this frame. */
     private fun duringDraw() {
         val d = decor ?: return
-        // Released at rest: made again only for a hand-in (posted from pre-draw).
-        if (host == null) return
+        // Released at rest: made again only for a hand-in (posted from pre-draw). The first one
+        // in a process costs ≈40 ms (class loading, a cold renderer), so it is made once while
+        // idle at rest and released after the usual delay.
+        if (host == null) {
+            if (!warmed && !wanted) {
+                warmed = true
+                main.post {
+                    val now = decor
+                    if (on && !wanted && host == null && now != null) runCatching {
+                        if (obtain(now)) {
+                            main.removeCallbacks(releaseAtRest)
+                            main.postDelayed(releaseAtRest, RELEASE_AT_REST_MS)
+                            releasePosted = true
+                        }
+                    }.onFailure { fail(it) }
+                }
+            }
+            return
+        }
         val ws = workspace ?: return
         val dirty = contentDirty() || drawnGen == 0
         // Hidden at rest: the window draws the icons, and nothing is shown from the layer until
@@ -309,8 +328,10 @@ internal object HomeLayer {
         val px = x + ws.pivotX
         val py = y + ws.pivotY
         val a = if (shown) 1f - 0.4f * DirectorDrive.cardsShown() else 1f
-        if (placedBase === base && placedCarrier === carrier && sentShown == shown && s == lastScale && a == lastAlpha && px == lastPx && py == lastPy) return
+        val surfacesChanged = surfacesChanged()
+        if (!surfacesChanged && placedBase === base && placedCarrier === carrier && sentShown == shown && s == lastScale && a == lastAlpha && px == lastPx && py == lastPy) return
         val t = SurfaceControl.Transaction()
+        if (surfacesChanged) if (shown) moveSurfaces(t, sc) else restoreSurfaces(t)
         if (placedBase !== base || placedCarrier !== carrier) {
             // Under the surface that carries the blur, so it blurs the icons: the window, or
             // overview's live tile (the app's task, under the whole launcher window).
@@ -330,6 +351,80 @@ internal object HomeLayer {
         lastPy = py
         sentShown = shown
         withFrame(d, t)
+    }
+
+    /**
+     * Widgets with a surface of their own (Nothing's AI widget: a `SurfaceView` carrying the
+     * widget process's `SurfaceControlViewHost`): the surface is a child of the launcher window's
+     * bounds layer, above the window by relative z, and the RenderThread places it from the tree
+     * that draws the view. While the layer draws it, that is the layer's unscaled tree, so the
+     * surface stood still at full size over the scaled icons. While the layer shows the icons,
+     * each such surface is a child of the layer (z 1 in it: over the icons, under the blur,
+     * scaled with them), moved in the same transaction that shows the layer; handed back, it
+     * returns to the bounds layer and its own relative z. A surface the view made anew meanwhile
+     * (a launcher stop / start) is moved again.
+     */
+    private val movedSurfaces = java.util.WeakHashMap<android.view.SurfaceView, SurfaceControl>()
+    private val foundSurfaceViews = ArrayList<java.lang.ref.WeakReference<android.view.SurfaceView>>()
+    private var foundGen = -1
+
+    private fun findSurfaceViews() {
+        if (foundGen == drawnGen) return
+        foundGen = drawnGen
+        foundSurfaceViews.clear()
+        val w = proxy?.width?.takeIf { it > 0 } ?: decor?.width ?: return
+        forEachDrawn(w) { v, _, _ -> collectSurfaceViews(v) }
+    }
+
+    private fun collectSurfaceViews(v: View) {
+        if (v is android.view.SurfaceView) {
+            foundSurfaceViews.add(java.lang.ref.WeakReference(v))
+        } else if (v is ViewGroup) {
+            for (i in 0 until v.childCount) collectSurfaceViews(v.getChildAt(i))
+        }
+    }
+
+    private fun surfacesChanged(): Boolean {
+        if (!shown) return movedSurfaces.isNotEmpty()
+        findSurfaceViews()
+        for (ref in foundSurfaceViews) {
+            val sv = ref.get() ?: continue
+            val ssc = sv.surfaceControl ?: continue
+            if (ssc.isValid && movedSurfaces[sv] !== ssc) return true
+        }
+        return false
+    }
+
+    private fun moveSurfaces(t: SurfaceControl.Transaction, layer: SurfaceControl) {
+        for (ref in foundSurfaceViews) {
+            val sv = ref.get() ?: continue
+            val ssc = sv.surfaceControl?.takeIf { it.isValid } ?: continue
+            if (movedSurfaces[sv] === ssc) continue
+            t.reparent(ssc, layer)
+            t.setLayer(ssc, 1)
+            movedSurfaces[sv] = ssc
+            LauncherTrace.write("H layer takes surface ${sv.javaClass.simpleName}")
+        }
+    }
+
+    private fun restoreSurfaces(t: SurfaceControl.Transaction) {
+        for ((sv, ssc) in movedSurfaces) {
+            if (!ssc.isValid || sv.surfaceControl !== ssc) continue
+            val vri = runCatching { getViewRoot.invoke(sv) }.getOrNull() ?: continue
+            runCatching {
+                val bounds = updateBoundsLayer.invoke(vri, t) as SurfaceControl
+                t.reparent(ssc, bounds)
+                updateRelativeZ.invoke(sv, t)
+            }.onFailure { ctx.logError("Home layer: surface not handed back", it) }
+        }
+        movedSurfaces.clear()
+    }
+
+    private val updateBoundsLayer by lazy {
+        vriClass.getDeclaredMethod("updateAndGetBoundsLayer", SurfaceControl.Transaction::class.java).apply { isAccessible = true }
+    }
+    private val updateRelativeZ by lazy {
+        android.view.SurfaceView::class.java.getDeclaredMethod("updateRelativeZ", SurfaceControl.Transaction::class.java).apply { isAccessible = true }
     }
 
     /**

@@ -128,4 +128,7 @@ iOS 的主屏幕一直垫在应用和多任务下面：上滑时图标缩小、�
 
   默认组两次的超时率是 1.8 % 和 2.7 %，次间波动和组间差别同量级：启动器一侧至少不比默认差，CPU 少 7 %。代价在 SurfaceFlinger：多合成一张全屏层，RenderEngine +34 %（+1.6 s / 71 s）。
 - R5 已做：层在静止时下层 10 s 后整个释放（`SurfaceControlViewHost.release`），下次上层时重建。静止时启动器的 EGL 内存 75 → 38 MB，SurfaceFlinger 不再有这张 14 MB 的缓冲。重建在主线程上约 3.5 ms，挪到启动那一帧之后的消息里做；上层照旧等它第一次重画提交（≈85 ms，这期间窗口自己画图标）。释放后 3 轮打开 → 回桌面逐帧检查，上层、下层两处都没有空帧或跳变。
-- 未解决：SurfaceFlinger 多出的合成开销；E5 AI 小组件还没测（当前主屏幕上没有这个小组件）。
+- E5 / R4 AI 小组件（Nothing 的 `CustomSurfaceView`，`setZOrderOnTop`，承载小组件进程的 `SurfaceControlViewHost`）：它的 Surface 挂在启动器窗口的边界层下、按相对 z 浮在窗口上面，位置由画它的那棵树的 RenderThread 回报（`SurfaceView.SurfaceViewPositionUpdateListener`，含祖先的缩放）。层显示时它由层的代理（不缩放）来画，回报的是不缩放的位置，Surface 又不在层下面，于是整段动画都停在 1 倍大小、原位置。原生启动器和默认路径都正常：每帧跟着缩放走，也一起被模糊。修法：层显示时，把所画图标里每个 SurfaceView 的 Surface 改挂到层下（层内 z 1，`setLayer` 清掉相对 z），与显示层同一个事务；交回时挂回边界层（`ViewRootImpl.updateAndGetBoundsLayer`）并重新执行 `SurfaceView.updateRelativeZ`；视图新建了 Surface（启动器停止 / 启动）就再挂一次。录帧确认：跟着层缩放、一起被模糊，交回那几帧没有跳变。剩下：上层前约 5 帧里（窗口自己的背景模糊只糊窗口下面的东西）它还是清晰的。
+- 注意：清掉追踪属性 `I` 不会卸下 `HomeLayer`，要重启启动器才回到默认路径。
+- 同一进程里第一次建层要约 40 ms（类加载、冷渲染器）。R5 之后这一下会落在第一次启动里，所以启动器启动后、静止空闲时先建一次（之后照常 10 s 释放），实测 8 ms。
+- 未解决：SurfaceFlinger 多出的合成开销。
