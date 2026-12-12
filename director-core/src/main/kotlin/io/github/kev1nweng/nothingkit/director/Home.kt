@@ -42,6 +42,13 @@ class FrameInput {
      */
     @JvmField var iconsLifted = false
 
+    /**
+     * The icons are drawn on a layer of their own under the window (`HomeLayer`, shown now): the
+     * window's cards and tip are drawn over them, sharp, and the icons dim on the layer. Nothing
+     * has to fade out before cards or the tip enter.
+     */
+    @JvmField var iconsOnLayer = false
+
     /** The radius the host would apply now (its depth through its mapping), a fraction of its maximum. */
     @JvmField var hostBlur = 0.0
 
@@ -131,6 +138,7 @@ class Home(val director: Director, val journal: Journal? = null) {
         get() {
             // Synchronous with the event that takes the content (before its first frame).
             val d = director.demand
+            if (layerIcons) return true
             // Released to overview while we still show the icons: the cards wait for their fade too.
             // A quick switch's neighbour slides in under the finger from its first move.
             return !ownsAlpha || content == Content.CARDS || quickSwitch(d) ||
@@ -158,6 +166,9 @@ class Home(val director: Director, val journal: Journal? = null) {
         private set
 
     private var handbackSince = NEVER
+
+    /** [FrameInput.iconsOnLayer] at the last frame (the gate is read between frames). */
+    private var layerIcons = false
     private var taken = false
     private var emptySince = 0L
     private var switcherSince = NEVER
@@ -297,6 +308,7 @@ class Home(val director: Director, val journal: Journal? = null) {
     fun frame(realNanos: Long, frameIntervalNanos: Long, input: FrameInput): Long {
         val t = clock.frame(realNanos, frameIntervalNanos)
         journal?.frame(t, realNanos, frameIntervalNanos)
+        layerIcons = input.iconsOnLayer
         alpha.instant = clock.animationsOff
         tip.instant = clock.animationsOff
         blurRadius.instant = clock.animationsOff

@@ -407,6 +407,7 @@ internal object DirectorDrive {
         input.blur = LauncherBlurGate.blurFraction().toDouble()
         input.hostBlur = hostBlur.toDouble()
         input.iconsLifted = LaunchIconLift.anyLifted()
+        input.iconsOnLayer = HomeLayer.on && HomeLayer.showing()
         workspace?.let { v ->
             input.hostScale = (HomeScalePresenter.state(v) ?: v.scaleX).toDouble()
             input.scaleShown = HomeScalePresenter.shown(v).toDouble()

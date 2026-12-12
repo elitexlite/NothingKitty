@@ -103,7 +103,7 @@ internal object HomeLayer {
             if (shown && covers(chain.thisObject as View)) null else chain.proceed()
         }
         on = true
-        ctx.log("Home layer experiment on")
+        ctx.log("Home layer on")
     }
 
     /**

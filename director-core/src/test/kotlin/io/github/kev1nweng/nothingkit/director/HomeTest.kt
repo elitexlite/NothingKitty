@@ -46,7 +46,7 @@ class HomeTest {
             if (!last.isNaN()) maxStep = maxOf(maxStep, abs(a - last))
             last = a
             // Never icons and cards at once while content is ours (after a release the host's attach runs as it comes).
-            assertFalse("icons $a with cards ${input.cardsVisible}", a > Home.EPSILON && input.cardsVisible > Home.EPSILON && h.heading != null)
+            assertFalse("icons $a with cards ${input.cardsVisible}", !input.iconsOnLayer && a > Home.EPSILON && input.cardsVisible > Home.EPSILON && h.heading != null)
         }
     }
 
@@ -103,6 +103,25 @@ class HomeTest {
         // Overview is the host's; its alpha is 0 like ours: handed back on the next frame.
         frames(10)
         assertFalse(h.ownsAlpha)
+        assertEquals(0, h.forcedHandbacks)
+    }
+
+    @Test
+    fun iconsOnTheirLayerLetTheCardsInAtOnce() {
+        underApp()
+        input.iconsOnLayer = true
+        send(Ev.APP_SWIPE_START, task = 1)
+        frames(300)
+        send(Ev.PAUSE_CHANGED, flag = true)
+        cardsWanted = true
+        assertTrue("no wait for a fade the layer doesn't show", h.cardsMayEnter)
+        frames(100)
+        assertEquals(1.0, input.cardsVisible, 0.0)
+        send(Ev.RECENTS_ATTACHED, flag = true)
+        send(Ev.SWIPE_RELEASE)
+        send(Ev.END_TARGET, arg = EndTarget.RECENTS.ordinal)
+        frames(600)
+        assertTrue(h.cardsMayEnter)
         assertEquals(0, h.forcedHandbacks)
     }
 

@@ -87,19 +87,24 @@ internal object LauncherTrace {
                     .onFailure { ctx.logError("Launcher director failed", it) }
                 // The tip flies in with the icons' fade-out, drawn above the one layer.
                 runCatching { TipLift.install(ctx) }.onFailure { ctx.logError("Tip lift failed", it) }
+                // The icons on a layer of their own under the window (docs/home-layer.md §8, M1).
+                runCatching { HomeLayer.install(ctx) }.onFailure { ctx.logError("Home layer failed", it) }
             }
             return
         }
         this.ctx = ctx
         verbose = true
         // Shadow mode alone keeps the hooks' own per-frame trace lines off.
-        on = flags.any { it != 's' && it != 'N' && it != 'm' && it != 't' && it != 'I' }
+        on = flags.any { it != 's' && it != 'N' && it != 'm' && it != 't' && it != 'I' && it != 'i' }
         ctx.log("TRACE on: $flags")
         // `m`: the director drives HomeAlpha, the tip and the card gate (M2), on top of the shadow.
         if ('s' in flags || 'm' in flags || LauncherDirector.byDefault) runCatching { DirectorShadow.install(ctx, drive = 'm' in flags || LauncherDirector.byDefault) }.onFailure { ctx.logError("TRACE shadow", it) }
         // The small-window tip drawn above the one-layer blur: with the director, or `t` (with `m`).
         if ('t' in flags || 'm' in flags || LauncherDirector.byDefault) runCatching { TipLift.install(ctx) }.onFailure { ctx.logError("TRACE tip lift", it) }
-        if ('I' in flags) HomeLayer.install(ctx)
+        // With the director by default unless `i`; `I` turns it on without the director's default.
+        if ('I' in flags || LauncherDirector.byDefault && 'i' !in flags && 'o' !in flags) {
+            runCatching { HomeLayer.install(ctx) }.onFailure { ctx.logError("Home layer failed", it) }
+        }
         if ('d' in flags) installDepth(ctx)
         if ('L' in flags) runCatching { LatencyProbe.install(ctx) }.onFailure { ctx.logError("TRACE latency probe", it) }
         if ('e' in flags) installEvents(ctx)
