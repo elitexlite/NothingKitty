@@ -42,6 +42,14 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  * swipes; 18 of 46 frames that missed their deadline would have made it without the wait). The
  * taskbar's traversal now runs first when both are due in the same frame, so it syncs while the
  * RenderThread is free and the launcher's sync only waits for the taskbar's tiny frame.
+ *
+ * And the recents cards. `RecentsView.applyLoadPlan` runs whenever the task list changed since the
+ * last load, which every launch and every app brought to the front does: at the next gesture it
+ * removes all task views (back into `mTaskViewPool`) and takes one per task again. The pool holds
+ * 20; with more recent tasks than that (29 on the test phone) the rest are inflated anew each time,
+ * ≈13 ms of a ≈25 ms main-thread stall at a gesture's start (6% of the main thread over rapid
+ * open / close interruptions). The pool is made large enough for every task, so each card is
+ * inflated once.
  */
 object LauncherGestureLeanHook : Hook {
     override val feature = Features.LAUNCHER_GESTURE_LEAN
@@ -60,10 +68,39 @@ object LauncherGestureLeanHook : Hook {
         runCatching { taskbarFirst(ctx) }
             .onFailure { ctx.logError("Taskbar traversal order left as is", it) }
 
+        runCatching { taskViewPool(ctx) }
+            .onFailure { ctx.logError("Recents: task view pool left at its size", it) }
+
         runCatching { aiWidgetSurfaceAlpha(ctx) }
             .onFailure { ctx.logError("AI widget: surface alpha left as is", it) }
         runCatching { aiWidgetQuietLog(ctx) }
             .onFailure { ctx.logError("AI widget: alpha log left as is", it) }
+    }
+
+    private const val TASK_VIEW_POOL = 64
+
+    private fun taskViewPool(ctx: HookContext) {
+        val recents = ctx.findClass("com.android.quickstep.views.RecentsView")
+        val poolField = recents.getDeclaredField("mTaskViewPool").apply { isAccessible = true }
+        val arrayField = ctx.findClass("com.android.launcher3.util.ViewPool").getDeclaredField("mPool").apply { isAccessible = true }
+        var logged = false
+        for (c in recents.declaredConstructors) {
+            ctx.module.hook(c).intercept { chain ->
+                val result = chain.proceed()
+                runCatching {
+                    val pool = poolField.get(chain.thisObject) ?: return@runCatching
+                    val old = arrayField.get(pool) as Array<*>
+                    if (old.size < TASK_VIEW_POOL) {
+                        arrayField.set(pool, arrayOfNulls<Any>(TASK_VIEW_POOL).also { System.arraycopy(old, 0, it, 0, old.size) })
+                        if (!logged) {
+                            logged = true
+                            ctx.log("Recents: task view pool ${old.size} → $TASK_VIEW_POOL")
+                        }
+                    }
+                }.onFailure { ctx.logError("Recents: task view pool not grown", it) }
+                result
+            }
+        }
     }
 
     private fun aiWidgetSurfaceAlpha(ctx: HookContext) {
