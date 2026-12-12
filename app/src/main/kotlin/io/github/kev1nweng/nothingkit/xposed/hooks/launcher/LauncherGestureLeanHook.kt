@@ -33,6 +33,15 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  * - `updateWidgetsAlpha` builds a debug message from the widgets' `toString`, whose
  *   `isSurfaceViewShowing` writes a log line of its own, even with debug logging off. Inside it,
  *   with `NT-` debug logging off, the host view's `toString` is a short one.
+ *
+ * And the order of the launcher's and the taskbar's draws. Both windows live on the launcher's main
+ * thread and share its one RenderThread. While the nav handle moves (it follows every gesture) the
+ * taskbar draws each frame too, and its traversal came after the launcher's in 97% of frames: its
+ * `syncAndDrawFrame` then waited (`postAndWait`) for the RenderThread to finish drawing the
+ * launcher's frame, ≈2.5 ms of the main thread per frame (≈3 s in a 70 s run of launches and
+ * swipes; 18 of 46 frames that missed their deadline would have made it without the wait). The
+ * taskbar's traversal now runs first when both are due in the same frame, so it syncs while the
+ * RenderThread is free and the launcher's sync only waits for the taskbar's tiny frame.
  */
 object LauncherGestureLeanHook : Hook {
     override val feature = Features.LAUNCHER_GESTURE_LEAN
@@ -47,6 +56,9 @@ object LauncherGestureLeanHook : Hook {
 
         runCatching { cacheCornerRadius(ctx) }
             .onFailure { ctx.logError("Window corner radius not cached", it) }
+
+        runCatching { taskbarFirst(ctx) }
+            .onFailure { ctx.logError("Taskbar traversal order left as is", it) }
 
         runCatching { aiWidgetSurfaceAlpha(ctx) }
             .onFailure { ctx.logError("AI widget: surface alpha left as is", it) }
@@ -87,6 +99,54 @@ object LauncherGestureLeanHook : Hook {
                 chain.proceed()
             }
         }
+    }
+
+    private var taskbarRef: java.lang.ref.WeakReference<Any>? = null
+    private var taskbarScan = 0L
+    private var runningFirst = false
+
+    private fun taskbarFirst(ctx: HookContext) {
+        val vri = Class.forName("android.view.ViewRootImpl")
+        val doTraversal = vri.getDeclaredMethod("doTraversal", Long::class.javaPrimitiveType).apply { isAccessible = true }
+        val scheduled = vri.getDeclaredField("mTraversalScheduled").apply { isAccessible = true }
+        val added = vri.getDeclaredField("mAdded").apply { isAccessible = true }
+        val owner = vri.getDeclaredField("mThread").apply { isAccessible = true }
+        val attrs = vri.getDeclaredField("mWindowAttributes").apply { isAccessible = true }
+        val wmg = Class.forName("android.view.WindowManagerGlobal")
+        val global = wmg.getMethod("getInstance").invoke(null)
+        val roots = wmg.getDeclaredField("mRoots").apply { isAccessible = true }
+        val lock = wmg.getDeclaredField("mLock").apply { isAccessible = true }.get(global)!!
+
+        fun isTaskbar(root: Any) = (attrs.get(root) as? android.view.WindowManager.LayoutParams)?.title?.toString() == "Taskbar"
+
+        fun taskbar(): Any? {
+            taskbarRef?.get()?.let { if (added.getBoolean(it)) return it }
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - taskbarScan < 1000) return null
+            taskbarScan = now
+            val found = synchronized(lock) { (roots.get(global) as List<*>).firstOrNull { it != null && isTaskbar(it) } }
+            taskbarRef = found?.let { java.lang.ref.WeakReference(it) }
+            return found
+        }
+
+        ctx.module.hook(doTraversal).intercept { chain ->
+            if (!runningFirst) {
+                val bar = taskbar()
+                if (bar != null && bar !== chain.thisObject && scheduled.getBoolean(bar) && owner.get(bar) === Thread.currentThread()) {
+                    runningFirst = true
+                    try {
+                        doTraversal.invoke(bar, chain.getArg(0))
+                    } catch (e: java.lang.reflect.InvocationTargetException) {
+                        throw e.cause ?: e
+                    } finally {
+                        runningFirst = false
+                    }
+                }
+            }
+            chain.proceed()
+        }
+        runCatching { ctx.deoptimize(Class.forName("android.view.ViewRootImpl\$TraversalCallback").getDeclaredMethod("onVsync", android.view.Choreographer.FrameData::class.java)) }
+        ctx.log("Taskbar traverses before the launcher in a shared frame")
     }
 
     private const val AI_WIDGET_PACKAGE = "com.nothing.aiwidget."
