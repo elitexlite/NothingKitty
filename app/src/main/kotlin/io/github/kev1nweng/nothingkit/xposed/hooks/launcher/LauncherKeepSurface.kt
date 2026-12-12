@@ -79,6 +79,29 @@ internal object LauncherKeepSurface {
             }
             chain.proceed()
         }
+        // The fast show: WM shows the kept surface as it commits the window visible, with no sync
+        // draw, only while the window's view visibility is not VISIBLE (`WindowState.prepareSync`
+        // skips such windows). WM makes the window visible (`dispatchAppVisibility(true)`) before
+        // the activity starts and shows its decor; a traversal in between (any frame request: ours
+        // write the home screen's scale) relayouted with the stopped decor's INVISIBLE, WM took the
+        // window as exiting (`tryStartExitingAnimation`) and showed it only after the start's
+        // VISIBLE relayout and a new draw (≈105 ms in, not ≈45: 2 flicks in 8 over the bare
+        // wallpaper; showing the decor early instead made the VISIBLE relayout join the
+        // transition's sync, as slow). A stopped launcher window reports GONE, as before the
+        // visibility came, so only the start's relayout changes it, as in stock.
+        val hostVisibility = vri.getDeclaredMethod("getHostVisibility")
+        ctx.module.hook(hostVisibility).intercept { chain ->
+            val result = chain.proceed() as Int
+            if (result != View.INVISIBLE) return@intercept result
+            val root = chain.thisObject
+            val hold = runCatching {
+                stoppedField.getBoolean(root) && (scField.get(root) as SurfaceControl).isValid && isLauncher(root)
+            }.getOrDefault(false)
+            if (hold) View.GONE else result
+        }
+        // getHostVisibility is tiny: keep its callers from inlining it past the hook.
+        runCatching { ctx.deoptimize(vri.getDeclaredMethod("performTraversals")) }
+        runCatching { ctx.deoptimize(vri.getDeclaredMethod("handleAppVisibility", Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType)) }
         keepBlur(ctx)
         ctx.log("Launcher keeps its window surface while stopped")
     }

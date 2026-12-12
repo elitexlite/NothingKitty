@@ -305,4 +305,13 @@ iOS 模拟器同类动作冲过 27–33 px（9–11 pt）。前馈在停手后�
 
 模糊层也要一起保留：停止时 `DepthController.setActivityStarted(false)` 会调用 `setBaseSurface(null)`，host 生成的移除事务被 `applyDepthAndBlur` 丢掉（base 为 null 时直接 return）。以前 surface 一销毁就把它带走了；surface 保留后，每次停止都会留下一个停在最后半径的 Overview Blur，桌面整个被模糊（第一版就出了这个 bug）。现在 surface 还有效时 base 不清空，同一个模糊层留到下次启动；如果 base 换成了新 surface，旧模糊层由我们自己移除。
 
-验证：Home 键和多任务进出各循环 3–5 次，回到桌面后都没有残留的 Overview Blur；Home 键回桌面第一帧就是模糊桌面，没有闪旧画面。快甩时清晰壁纸从 6 次里 4 次降到 6 次里 1 次。剩下这一次里，WM 没有立即显示保留的 surface，而是等启动器重新画完一帧才显示（+126 ms）：说明窗口的绘制状态被重置过，原因还没查清（Nothing 的 `shouldSkipResetDrawState` 本来会替启动器跳过这个重置）。
+WM 显示的时机：保留的 surface 能不能立刻显示，取决于 WM 什么时候对它跑 `prepareSurfaceLocked`。转场在 `Transition.commitVisibleActivities` 里提交 home 可见，但 `WindowState.commitFinishDrawing(t)` 只显示刚画完的窗口；已经 HAS_DRAWN 的窗口要等 WM 下一次碰巧做布局遍历才显示，可能 3 ms 后，也可能一直等到启动器 resume（约 +80 ms）。如果启动器的 relayout 抢在这次遍历之前到达，情况更糟：
+- relayout 成 INVISIBLE：停止的 decor 是 INVISIBLE，`dispatchAppVisibility(true)` 到 `onStart` 之间只要有一次 traversal（我们每帧写缩放）就会发出去，WM 把窗口当成正在退出（`tryStartExitingAnimation`）；
+- relayout 成 VISIBLE：`WindowState.prepareSync` 只在 view visibility 为 VISIBLE 时让窗口进入同步等待，窗口就要等重画一帧。
+
+这两种都拖到约 +105 ms。三处修正：
+- `HomeShowWithTransitionHook`（system_server）：home 窗口在转场自己的事务里显示，做法和 `commitVisibleWallpapers` 对壁纸一样（`prepareSurfaceLocked(t)`）；
+- 停止的启动器窗口 host visibility 报 GONE，不报 INVISIBLE（`getHostVisibility`），所以只有 `onStart` 的 relayout 会改变它；
+- 试过提前显示 decor：VISIBLE relayout 进了同步等待，一样慢，已经弃用。
+
+验证：10 次快甩，WM 都和 commit 同一刻显示桌面（commit 后 0–1 ms，即手势开始后 +20–40 ms，此前是 +27–113 ms），起手阶段没有清晰壁纸；Home 键和多任务进出循环后都没有残留的 Overview Blur；Home 键回桌面第一帧就是模糊桌面，没有闪旧画面。
