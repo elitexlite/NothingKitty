@@ -106,6 +106,7 @@ internal object LauncherTrace {
             runCatching { HomeLayer.install(ctx) }.onFailure { ctx.logError("Home layer failed", it) }
         }
         if ('d' in flags) installDepth(ctx)
+        if ('b' in flags) installSurfaceWrites(ctx)
         if ('L' in flags) runCatching { LatencyProbe.install(ctx) }.onFailure { ctx.logError("TRACE latency probe", it) }
         if ('e' in flags) installEvents(ctx)
         if ('c' in flags) installCounters(ctx)
@@ -221,6 +222,30 @@ internal object LauncherTrace {
                 }
             }
         }
+    }
+
+    /** Flag `b`: every blur radius, alpha and visibility the launcher puts in a transaction, by surface. */
+    private fun installSurfaceWrites(ctx: HookContext) {
+        runCatching {
+            val t = android.view.SurfaceControl.Transaction::class.java
+            val sc = android.view.SurfaceControl::class.java
+            fun name(o: Any?): String = o?.toString()?.substringAfter("Surface(name=")?.substringBefore(")/@")?.take(48) ?: "null"
+            for ((m, tag) in listOf(
+                t.getMethod("setBackgroundBlurRadius", sc, Int::class.javaPrimitiveType) to "blur",
+                t.getMethod("setAlpha", sc, Float::class.javaPrimitiveType) to "alpha",
+                t.getMethod("setVisibility", sc, Boolean::class.javaPrimitiveType) to "vis",
+            )) {
+                ctx.module.hook(m).intercept { chain ->
+                    log { "SF $tag ${chain.getArg(1)} ${name(chain.getArg(0))} t@${System.identityHashCode(chain.thisObject)}" }
+                    chain.proceed()
+                }
+            }
+            val apply = t.getMethod("apply")
+            ctx.module.hook(apply).intercept { chain ->
+                log { "SF apply t@${System.identityHashCode(chain.thisObject)}" }
+                chain.proceed()
+            }
+        }.onFailure { ctx.logError("TRACE surface writes", it) }
     }
 
     private fun installDepth(ctx: HookContext) {

@@ -262,12 +262,39 @@ internal object DirectorDrive {
 
     private const val BLUR_BIND_TAU = 0.03
 
-    /** `mapDepthToBlur`'s result: ours while the director owns the radius; [host] is the host's truth. */
+    /** The radius returned last: what the launcher applies. */
+    private var blurOut = Float.NaN
+
+    /**
+     * `mapDepthToBlur`'s result: ours while the director owns the radius; [host] is the host's truth.
+     * A host radius moving more than [BLUR_JUMP] at once while the home screen shows (a state the
+     * host snapped: overview → home cut back to overview, a gesture finishing a state animation; a
+     * swipe up from home entering the hint state's mapping while the blur still fades) is claimed
+     * from what is drawn and followed ([Home.claimBlur]). Not in the drawer, a folder or arranging
+     * (their own blur), nor while the director owns it (an app raised over home is cleared at once
+     * by [LauncherBlurGate], outside this mapping).
+     */
     fun blurFor(host: Float): Float {
         hostBlur = host
+        val d = home.director.demand
+        if (on && !home.ownsBlur && !blurOut.isNaN() && kotlin.math.abs(host - blurOut) > BLUR_JUMP && d != HomeDemand.HOLD && !LauncherBlurGate.hostState) {
+            val from = blurOut
+            home.claimBlur(from.toDouble())
+            appliedBlur = from
+            blurValid = true
+            blurShown = from
+            blurShownNanos = System.nanoTime()
+            LauncherTrace.write("M blur claimed ${"%.2f".format(from)} → ${"%.2f".format(host)} d=$d")
+            wake()
+            return from
+        }
         // Taken in an event, before its first frame: still the host's (ours starts from it).
-        return if (on && home.ownsBlur && blurValid) appliedBlur else host
+        val out = if (on && home.ownsBlur && blurValid) appliedBlur else host
+        blurOut = out
+        return out
     }
+
+    private const val BLUR_JUMP = 0.07f
 
     /** HomeAlpha while ours, null while the host's. */
     fun alpha(): Float? = if (on && home.ownsAlpha) alpha else null
@@ -465,7 +492,9 @@ internal object DirectorDrive {
             }
             HomeLayer.tick(root, workspace, hotseat, want, urgent = host)
         }
-        val active = DragFollow.busy || HomeLayer.busy() || dimBusy || modeWaits || home.blurBusy || home.scaleBusy || home.ownsScale != scaleHeld || home.ownsAlpha || home.riseBusy || tip > 0f || tipWanted || heldAttach != null || heldLiveTile != null ||
+        // The layer is handed back at rest only from a frame: kept while the host settles home.
+        val layerSettling = HomeLayer.showing() && (d == HomeDemand.HOME || d == HomeDemand.PASS_THROUGH)
+        val active = DragFollow.busy || HomeLayer.busy() || layerSettling || dimBusy || modeWaits || home.blurBusy || home.scaleBusy || home.ownsScale != scaleHeld || home.ownsAlpha || home.riseBusy || tip > 0f || tipWanted || heldAttach != null || heldLiveTile != null ||
             home.director.gesture != Gesture.NONE
         if (active) wake() else LauncherTrace.write("M idle after $frames frames layer=${HomeLayer.showing()} want=$layerWant d=${home.director.demand} blur=${LauncherBlurGate.blurFraction()} scale=${workspace?.let { HomeScalePresenter.shown(it) }}/${hotseat?.let { HomeScalePresenter.shown(it) }}")
         frames = if (active) frames + 1 else 0

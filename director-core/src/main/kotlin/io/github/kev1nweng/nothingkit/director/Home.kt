@@ -528,6 +528,25 @@ class Home(val director: Director, val journal: Journal? = null) {
         }
     }
 
+    /**
+     * The host's radius jumped while the home screen shows (a state snapped: overview → home cut
+     * back to overview, a gesture finishing a state animation at once): ours from [shown], what is
+     * drawn, following the host's on [BLUR_FOLLOW] and handed back once they agree.
+     */
+    fun claimBlur(shown: Double) {
+        if (ownsBlur) return
+        ownsBlur = true
+        blurTaken = true
+        blurTarget = Double.NaN
+        blurHandbackSince = NEVER
+        blurRadius.jump(shown.coerceIn(0.0, 1.0), REASON_TAKEN, clock.motionNanos)
+        claimedBlurs++
+    }
+
+    /** How many host radius jumps were claimed ([claimBlur]). */
+    var claimedBlurs = 0
+        private set
+
     /** Frames are needed for the radius: it moves, or waits to be handed back. */
     val blurBusy: Boolean
         get() = ownsBlur && (blurHandbackSince != NEVER || !blursFull(director.demand) || blurTarget.isNaN() ||

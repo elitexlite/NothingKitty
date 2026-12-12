@@ -273,6 +273,9 @@ internal object LauncherBlurGate {
         val arrange = ARRANGE_STATES.mapNotNull { name ->
             runCatching { launcherState.getField(name).get(null) }.getOrNull()
         }.toSet()
+        val hints = listOf("HINT_STATE", "HINT_STATE_TWO_BUTTON").mapNotNull { name ->
+            runCatching { launcherState.getField(name).get(null) }.getOrNull()
+        }.toSet()
         val folders = FOLDER_STATES.mapNotNull { name ->
             runCatching { launcherState.getField(name).get(null) }.getOrNull()
         }.toSet()
@@ -325,7 +328,8 @@ internal object LauncherBlurGate {
             applyingDrawer = drawer && allApps in states
             applyingFromOverview = states.getOrNull(2) === overview
             applyingArrange = states.any { it in arrange }
-            hostState = allApps in states || applyingArrange || states.any { it in folders }
+            // The swipe-up hint only scales the icons (the layer draws that); the others hide them.
+            hostState = allApps in states || states.any { it in arrange && it !in hints } || states.any { it in folders }
             val own = if (states.any { it in folders }) FOLDER_DEPTH else ARRANGE_DEPTH
             val leftover = depthField.getFloat(chain.thisObject) > own + 1e-3f
             if (unify != null && !unify.switching) runCatching {

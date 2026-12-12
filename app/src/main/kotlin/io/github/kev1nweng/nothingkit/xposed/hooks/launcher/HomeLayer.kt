@@ -168,7 +168,7 @@ internal object HomeLayer {
     }
 
     /** Whether a hand-over is pending or the layer shows the icons (the director keeps its frames). */
-    fun busy(): Boolean = on && (shown != wanted)
+    fun busy(): Boolean = on && (shown != wanted || shown && alphaShown != alphaGoal)
 
     /** Whether the layer shows the icons now. */
     fun showing(): Boolean = on && shown
@@ -331,7 +331,8 @@ internal object HomeLayer {
         }
         val px = x + ws.pivotX
         val py = y + ws.pivotY
-        val a = if (shown) 1f - 0.4f * DirectorDrive.cardsShown() else 1f
+        val a = followAlpha(if (shown) 1f - 0.4f * DirectorDrive.cardsShown() else 1f, shown)
+        if (alphaShown != alphaGoal) d.postInvalidateOnAnimation()
         val surfacesChanged = surfacesChanged()
         if (!surfacesChanged && placedBase === base && placedCarrier === carrier && sentShown == shown && s == lastScale && a == lastAlpha && px == lastPx && py == lastPy) return
         val t = SurfaceControl.Transaction()
@@ -356,6 +357,41 @@ internal object HomeLayer {
         sentShown = shown
         withFrame(d, t)
     }
+
+    private var alphaShown = 1f
+    private var alphaGoal = 1f
+    private var alphaVel = 0f
+    private var alphaNanos = 0L
+
+    /**
+     * The layer's alpha follows its goal (under the cards' share) on a critically damped spring
+     * (response [ALPHA_RESPONSE]): the host snaps RecentsView's alpha (overview cut back from a
+     * going home: the icons went 1 → 0.6 in a frame). Hidden, it is the goal at once.
+     */
+    private fun followAlpha(goal: Float, shown: Boolean): Float {
+        val now = System.nanoTime()
+        alphaGoal = goal
+        if (!shown || alphaNanos == 0L) {
+            alphaShown = goal
+            alphaVel = 0f
+        } else {
+            val dt = ((now - alphaNanos) / 1e9f).coerceIn(0f, 0.05f)
+            val w = (2.0 * Math.PI / ALPHA_RESPONSE).toFloat()
+            val x = alphaShown - goal
+            val e = kotlin.math.exp(-w * dt)
+            val nx = (x + (alphaVel + w * x) * dt) * e
+            alphaVel = ((alphaVel - (alphaVel + w * x) * w * dt) * e)
+            alphaShown = goal + nx
+            if (kotlin.math.abs(nx) < 0.002f && kotlin.math.abs(alphaVel) < 0.05f) {
+                alphaShown = goal
+                alphaVel = 0f
+            }
+        }
+        alphaNanos = now
+        return alphaShown
+    }
+
+    private const val ALPHA_RESPONSE = 0.15
 
     /**
      * Widgets with a surface of their own (Nothing's AI widget: a `SurfaceView` carrying the

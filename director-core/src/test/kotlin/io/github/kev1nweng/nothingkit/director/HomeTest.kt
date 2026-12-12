@@ -126,6 +126,41 @@ class HomeTest {
     }
 
     @Test
+    fun aRadiusJumpingUpIsClaimedAndFollowedToTheHost() {
+        input.hostAlpha = 1.0
+        input.hostBlur = 0.0
+        input.blur = 0.0
+        send(Ev.INIT, arg = LauncherState.OVERVIEW.ordinal)
+        input.hostBlur = 1.0
+        input.blur = 1.0
+        frames(50)
+        assertEquals(HomeDemand.OVERVIEW, h.director.demand)
+        // Overview → home, nearly cleared…
+        send(Ev.STATE_TRANSITION, arg = LauncherState.NORMAL.ordinal)
+        input.hostBlur = 0.02
+        input.blur = 0.02
+        frames(16)
+        assertEquals(HomeDemand.HOME, h.director.demand)
+        assertFalse(h.ownsBlur)
+        // …cut back to overview at once: the host's radius is full again within a frame.
+        send(Ev.STATE_TRANSITION, arg = LauncherState.OVERVIEW.ordinal)
+        send(Ev.STATE_SETTLED, arg = LauncherState.OVERVIEW.ordinal)
+        h.claimBlur(input.blur)
+        input.hostBlur = 1.0
+        var lastBlur = input.blur
+        var step = 0.0
+        repeat(60) {
+            frames(16)
+            step = maxOf(step, abs(input.blur - lastBlur))
+            lastBlur = input.blur
+        }
+        assertTrue("no jump: $step", step < 0.15)
+        assertFalse("handed back once it agrees", h.ownsBlur)
+        assertEquals(1.0, input.blur, 0.0)
+        assertEquals(1, h.claimedBlurs)
+    }
+
+    @Test
     fun aFlickToRecentsFromThePeekFadesToTheHost() {
         underApp()
         send(Ev.APP_SWIPE_START, task = 1)
