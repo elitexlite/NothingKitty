@@ -276,7 +276,10 @@ internal object DirectorDrive {
     fun tip(): Float = tip
 
     /** Whether the blur is to be on the one layer (M3: the director's mode), null while off. */
-    fun holdsOneLayer(): Boolean? = if (on) home.mode == BlurMode.LAYERED else null
+    fun holdsOneLayer(): Boolean? = if (on) home.mode == BlurMode.LAYERED && !HomeLayer.on else null
+
+    /** The cards' visible share (alpha × slide), for [HomeLayer]. */
+    fun cardsShown(): Float = cardsVisible()
 
     /** HomeScale is ours (the presenter draws the director's value). */
     fun ownsScale(): Boolean = on && scaleHeld
@@ -323,6 +326,8 @@ internal object DirectorDrive {
         workspace?.let(block)
         hotseat?.let(block)
     }
+
+    private var layerWant = false
 
     private fun driveScale(t: Long) {
         if (home.ownsScale) {
@@ -443,9 +448,22 @@ internal object DirectorDrive {
         val modeWaits = home.mode != home.wantMode || home.mode == BlurMode.LAYERED &&
             (d == HomeDemand.HOME || d == HomeDemand.OVERVIEW || d == HomeDemand.PASS_THROUGH)
         runCatching { DragFollow.frame(now) }
-        val active = DragFollow.busy || dimBusy || modeWaits || home.blurBusy || home.scaleBusy || home.ownsScale != scaleHeld || home.ownsAlpha || home.riseBusy || tip > 0f || tipWanted || heldAttach != null || heldLiveTile != null ||
+        if (HomeLayer.on) {
+            val away = d != HomeDemand.HOME && d != HomeDemand.PASS_THROUGH && d != HomeDemand.HOLD
+            // As drawn: the view carries the scale's target between frames (HomeScalePresenter).
+            val moved = LauncherBlurGate.blurFraction() > 0.025f || (home.ownsBlur && appliedBlur > 0.025f) ||
+                listOfNotNull(workspace, hotseat).any { HomeScalePresenter.shown(it) != 1f || (HomeScalePresenter.state(it) ?: 1f) != 1f }
+            val want = away || moved || (d == HomeDemand.HOLD && HomeLayer.showing())
+            if (want != layerWant) {
+                layerWant = want
+                LauncherTrace.write("H want=$want d=$d blur=${"%.3f".format(LauncherBlurGate.blurFraction())}/${"%.2f".format(appliedBlur)} own=${home.ownsBlur} " +
+                    listOfNotNull(workspace, hotseat).joinToString { "${"%.4f".format(HomeScalePresenter.shown(it))}/${HomeScalePresenter.state(it)}" })
+            }
+            HomeLayer.tick(root, workspace, hotseat, want)
+        }
+        val active = DragFollow.busy || HomeLayer.busy() || dimBusy || modeWaits || home.blurBusy || home.scaleBusy || home.ownsScale != scaleHeld || home.ownsAlpha || home.riseBusy || tip > 0f || tipWanted || heldAttach != null || heldLiveTile != null ||
             home.director.gesture != Gesture.NONE
-        if (active) wake() else LauncherTrace.write("M idle after $frames frames")
+        if (active) wake() else LauncherTrace.write("M idle after $frames frames layer=${HomeLayer.showing()} want=$layerWant d=${home.director.demand} blur=${LauncherBlurGate.blurFraction()} scale=${workspace?.let { HomeScalePresenter.shown(it) }}/${hotseat?.let { HomeScalePresenter.shown(it) }}")
         frames = if (active) frames + 1 else 0
     }
 

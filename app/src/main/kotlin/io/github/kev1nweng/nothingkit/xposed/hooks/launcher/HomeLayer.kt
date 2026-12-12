@@ -1,0 +1,485 @@
+package io.github.kev1nweng.nothingkit.xposed.hooks.launcher
+
+import android.graphics.Canvas
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.view.SurfaceControl
+import android.view.SurfaceControlViewHost
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.WindowManager
+import io.github.kev1nweng.nothingkit.xposed.HookContext
+
+/**
+ * M0 experiment (trace flag `I`, `docs/home-layer.md`): the home screen's icons (every visible
+ * workspace page and the hotseat) drawn in a layer of their own under the launcher window's
+ * buffer (a child of the window surface at z −2, under [HomeDim] at −1), so the window's own
+ * background blur blurs them with the wallpaper while the cards, the tip and the launch icon in
+ * the window stay sharp above it: the icons never have to be hidden for the cards.
+ *
+ * The layer draws the pages' `ShortcutAndWidgetContainer`s and the hotseat's children at their
+ * layout positions with `View.draw` (which skips the drawn view's own RenderNode properties: the
+ * alpha / translation Nothing hides them with). Scale and alpha go on the layer's SurfaceControl,
+ * merged into the launcher frame's own transaction, so they move in the same commit as the
+ * window; the content is redrawn only when the workspace or hotseat subtree changed. While the
+ * layer shows them, the window records the pages and the hotseat without their children
+ * (`CellLayout.dispatchDraw` skipped), so each child is in the layer's tree only.
+ *
+ * Hand-over both ways in one launcher frame: the layer is kept drawn (hidden) at all times, and
+ * shown in the transaction of the frame that records the pages empty; hidden in the frame that
+ * draws them again. Main thread.
+ */
+internal object HomeLayer {
+    @Volatile var on = false
+        private set
+
+    private lateinit var ctx: HookContext
+
+    private var host: SurfaceControlViewHost? = null
+    private var surface: SurfaceControl? = null
+    private var proxy: Proxy? = null
+    private var token: android.os.IBinder? = null
+    private var width = 0
+    private var height = 0
+
+    private var decor: View? = null
+    private var workspace: ViewGroup? = null
+    private var hotseat: ViewGroup? = null
+
+    /** Content generations: drawn by the proxy, committed by SurfaceFlinger. */
+    private var drawnGen = 0
+    private var committedGen = -1
+
+    /** The layer shows the icons (the window's copies are clipped away). */
+    private var shown = false
+    private var wanted = false
+    private var waited = 0
+    private var dirtyLogs = 0
+    private var placedBase: SurfaceControl? = null
+    private var placedCarrier: SurfaceControl? = null
+    private val setRelativeLayer by lazy {
+        SurfaceControl.Transaction::class.java.getMethod("setRelativeLayer", SurfaceControl::class.java, SurfaceControl::class.java, Int::class.javaPrimitiveType)
+    }
+
+    private var lastScale = Float.NaN
+    private var lastAlpha = Float.NaN
+    private var lastPx = Float.NaN
+    private var lastPy = Float.NaN
+    private var sentShown = false
+
+
+    fun install(ctx: HookContext) {
+        this.ctx = ctx
+        // While the layer shows the icons, the window records its pages and the hotseat without
+        // their children (the layer draws those through `View.draw`, which skips this call).
+        // An empty clip instead left them in the window's tree: a frosted card's blur region,
+        // shared by both trees' RenderNode, was then placed from both, a second region at the
+        // window's (scaled) place on the layer.
+        val cell = ctx.findClassOrNull("com.android.launcher3.CellLayout")
+            ?: throw IllegalStateException("CellLayout not found")
+        ctx.module.hook(cell.getDeclaredMethod("dispatchDraw", android.graphics.Canvas::class.java)).intercept { chain ->
+            if (shown && covers(chain.thisObject as View)) null else chain.proceed()
+        }
+        on = true
+        ctx.log("Home layer experiment on")
+    }
+
+    /**
+     * While the icons are (or are about to be) drawn by the layer, Lucent's frosted cards in them
+     * put their blur regions on the layer's own surface (its view root): a region belongs to the
+     * surface of the view root it was made for, and the launcher window's would sit at the card's
+     * unscaled place there, not under the layer's content. On the layer it scales with the icons
+     * and blurs what is under the layer, as the window's did: the same look on both sides.
+     */
+    /** 0: regions in the window only; 1: also on the layer (being prepared); 2: on the layer only. */
+    @Volatile private var frost = 0
+
+    private fun underHome(view: View): Boolean {
+        var v: View? = view
+        while (v != null) {
+            if (v === workspace || v === hotseat) return true
+            v = v.parent as? View
+        }
+        return false
+    }
+
+    fun frostLayerRoot(view: View): Pair<Any, Boolean>? {
+        if (frost == 0 || !underHome(view)) return null
+        val p = proxy ?: return null
+        val root = runCatching { getViewRoot.invoke(p) }.getOrNull() ?: return null
+        return root to (frost == 2)
+    }
+
+    /** The views the layer draws from (their own and their ancestors' alpha / visibility are skipped). */
+    fun frostAlphaRoot(view: View): Boolean {
+        if (frost == 0) return false
+        val parent = view.parent as? View ?: return false
+        if (parent === hotseat) return true
+        val grand = parent.parent as? View ?: return false
+        return grand === workspace
+    }
+
+    private fun setFrost(mode: Int) {
+        if (frost == mode) return
+        frost = mode
+        workspace?.let(::invalidateTree)
+        hotseat?.let(::invalidateTree)
+    }
+
+    private fun invalidateTree(v: View) {
+        v.invalidate()
+        if (v is ViewGroup) for (i in 0 until v.childCount) invalidateTree(v.getChildAt(i))
+    }
+
+    /**
+     * [t] goes with the layer's next frame, the first whose content shows what the window just
+     * changed under it (a view shown again in the icons): false if the layer doesn't show them.
+     * The flown close icon's layer is hidden this way as the real icon comes back, in one commit.
+     */
+    fun withContentFrame(t: SurfaceControl.Transaction): Boolean {
+        if (!on || !shown) return false
+        val p = proxy ?: return false
+        val vri = runCatching { getViewRoot.invoke(p) }.getOrNull() ?: return false
+        sendOnFrame(vri, t)
+        redraw()
+        return true
+    }
+
+    /** Whether a hand-over is pending or the layer shows the icons (the director keeps its frames). */
+    fun busy(): Boolean = on && (shown != wanted)
+
+    /** Whether the layer shows the icons now. */
+    fun showing(): Boolean = on && shown
+
+    /**
+     * Called by [DirectorDrive.frame] every driven frame (and once more as it goes idle): [want]
+     * whether home is away from rest. Decor / workspace / hotseat are the launcher's.
+     */
+    fun tick(launcherDecor: View?, ws: View?, hs: View?, want: Boolean) {
+        if (!on) return
+        runCatching {
+            adopt(launcherDecor, ws, hs)
+            wanted = want && decor != null
+            if (wanted && !shown) setFrost(1) else if (!wanted && !shown) setFrost(0)
+            if (wanted != shown) decor?.invalidate()
+        }.onFailure { fail(it) }
+    }
+
+    private fun fail(e: Throwable) {
+        ctx.logError("Home layer failed", e)
+        on = false
+        shown = false
+        runCatching { rerecord() }
+        runCatching { surface?.takeIf { it.isValid }?.let { SurfaceControl.Transaction().setVisibility(it, false).apply() } }
+        shown = false
+    }
+
+    private val preDraw = ViewTreeObserver.OnPreDrawListener {
+        if (on) runCatching { beforeDraw() }.onFailure { fail(it) }
+        true
+    }
+    private val onDraw = ViewTreeObserver.OnDrawListener {
+        if (on) runCatching { duringDraw() }.onFailure { fail(it) }
+    }
+
+    private fun adopt(d: View?, ws: View?, hs: View?) {
+        if (d == null) return
+        if (decor !== d) {
+            decor?.viewTreeObserver?.let {
+                if (it.isAlive) {
+                    it.removeOnPreDrawListener(preDraw)
+                    it.removeOnDrawListener(onDraw)
+                }
+            }
+            if (shown) {
+                shown = false
+                rerecord()
+            }
+            decor = d
+            d.viewTreeObserver.addOnPreDrawListener(preDraw)
+            d.viewTreeObserver.addOnDrawListener(onDraw)
+        }
+        workspace = ws as? ViewGroup ?: workspace
+        hotseat = hs as? ViewGroup ?: hotseat
+    }
+
+    /** Pre-draw: the frame's clip goes with the frame's layer visibility. */
+    private fun beforeDraw() {
+        val d = decor ?: return
+        if (wanted && !shown) {
+            if (!obtain(d)) return
+            if (drawnGen == 0) redraw()
+            // Shown once the latest content is on SurfaceFlinger; content changing every frame
+            // (frosted cards following the scale) is taken one frame stale after 4 frames.
+            if (committedGen != drawnGen && !(committedGen > 0 && ++waited > 4)) return
+            setFrost(2)
+            shown = true
+            rerecord()
+            LauncherTrace.write("H layer in gen=$committedGen/$drawnGen waited=$waited")
+            waited = 0
+        } else if (!wanted && shown) {
+            // Handed back once a frame showed the layer unscaled and opaque: SurfaceFlinger's
+            // resampling of a layer at 0.9997 softens every edge, and the window's crisp frame
+            // right after read as a step 4× the motion's last.
+            if (lastScale != 1f || lastAlpha != 1f || sentShown != shown) {
+                d.invalidate()
+                return
+            }
+            setFrost(0)
+            shown = false
+            rerecord()
+            LauncherTrace.write("H layer out")
+        }
+    }
+
+    /** During the launcher's draw: content redraw if the icons changed, the layer's state with this frame. */
+    private fun duringDraw() {
+        val d = decor ?: return
+        if (host == null && !obtain(d)) return
+        val ws = workspace ?: return
+        if (ws.isDirty || hotseat?.isDirty == true || pagesDirty(ws) || drawnGen == 0) {
+            if (LauncherTrace.on && dirtyLogs < 0) {
+                dirtyLogs++
+                val out = ArrayList<String>()
+                fun walk(v: View, depth: Int) {
+                    if (!v.isDirty) return
+                    val kids = (v as? ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it.isDirty } } ?: emptyList()
+                    if (kids.isEmpty() || depth > 6) out.add(v.javaClass.simpleName + "#" + Integer.toHexString(System.identityHashCode(v))) else kids.forEach { walk(it, depth + 1) }
+                }
+                walk(ws, 0)
+                hotseat?.let { walk(it, 0) }
+                LauncherTrace.write("H dirty shown=$shown ${out.take(6)}")
+            }
+            redraw()
+        }
+        val sc = surface?.takeIf { it.isValid } ?: return
+        val (base, carrier) = LauncherBlurGate.blurCarrier() ?: return
+        val s = ws.scaleX
+        // Pivot in window px (layout positions: the scale is about the display center or the host's pivot).
+        var x = 0f
+        var y = 0f
+        var v: View? = ws
+        while (v != null && v !== d) {
+            x += v.left
+            y += v.top
+            v = v.parent as? View
+        }
+        val px = x + ws.pivotX
+        val py = y + ws.pivotY
+        val a = if (shown) 1f - 0.4f * DirectorDrive.cardsShown() else 1f
+        if (placedBase === base && placedCarrier === carrier && sentShown == shown && s == lastScale && a == lastAlpha && px == lastPx && py == lastPy) return
+        val t = SurfaceControl.Transaction()
+        if (placedBase !== base || placedCarrier !== carrier) {
+            // Under the surface that carries the blur, so it blurs the icons: the window, or
+            // overview's live tile (the app's task, under the whole launcher window).
+            t.reparent(sc, base)
+            if (carrier === base) t.setLayer(sc, -2) else setRelativeLayer.invoke(t, sc, carrier, -2)
+            LauncherTrace.write("H layer under ${if (carrier === base) "window" else carrier}")
+            placedBase = base
+            placedCarrier = carrier
+        }
+        t.setScale(sc, s, s)
+        t.setPosition(sc, px - s * px, py - s * py)
+        t.setAlpha(sc, a)
+        t.setVisibility(sc, shown)
+        lastScale = s
+        lastAlpha = a
+        lastPx = px
+        lastPy = py
+        sentShown = shown
+        withFrame(d, t)
+    }
+
+    private fun pagesDirty(ws: ViewGroup): Boolean {
+        for (i in 0 until ws.childCount) {
+            val page = ws.getChildAt(i) as? ViewGroup ?: continue
+            if (page.isDirty) return true
+            for (j in 0 until page.childCount) if (page.getChildAt(j).isDirty) return true
+        }
+        return false
+    }
+
+    /** A page of the workspace or the hotseat: what the layer draws the children of. */
+    private fun covers(v: View): Boolean = v === hotseat || (v.parent != null && v.parent === workspace)
+
+    /** The pages and the hotseat re-record: with their children while shown is false, without while true. */
+    private fun rerecord() {
+        workspace?.let { ws -> for (i in 0 until ws.childCount) ws.getChildAt(i).invalidate() }
+        hotseat?.invalidate()
+    }
+
+    /** Redraws the layer's content; [committedGen] follows once SurfaceFlinger has it. */
+    private fun redraw() {
+        val p = proxy ?: return
+        val gen = ++drawnGen
+        val vri = runCatching { getViewRoot.invoke(p) }.getOrNull()
+        if (vri != null) {
+            val t = SurfaceControl.Transaction()
+            t.addTransactionCommittedListener(p.context.mainExecutor) {
+                if (gen > committedGen) committedGen = gen
+                if (wanted && !shown) decor?.invalidate()
+            }
+            sendOnFrame(vri, t)
+        }
+        p.invalidate()
+    }
+
+    /** Sends [t] merged into [view]'s window's next frame (as [HomeDim] does), else now. */
+    private fun withFrame(view: View, t: SurfaceControl.Transaction) {
+        val vri = runCatching { getViewRoot.invoke(view) }.getOrNull()
+        if (vri == null) {
+            t.apply()
+            t.close()
+            return
+        }
+        sendOnFrame(vri, t)
+    }
+
+    private fun sendOnFrame(vri: Any, t: SurfaceControl.Transaction) {
+        val callback = java.lang.reflect.Proxy.newProxyInstance(frameCallbackClass.classLoader, arrayOf(frameCallbackClass)) { proxy, m, args ->
+            when (m.name) {
+                "onFrameDraw" -> {
+                    mergeWithNext.invoke(vri, t, args!!.last() as Long)
+                    null
+                }
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.get(0)
+                "toString" -> "NothingKit home layer frame"
+                else -> null
+            }
+        }
+        registerRtFrame.invoke(vri, callback)
+    }
+
+    private val vriClass by lazy { Class.forName("android.view.ViewRootImpl") }
+    private val frameCallbackClass by lazy { Class.forName("android.graphics.HardwareRenderer\$FrameDrawingCallback") }
+    private val getViewRoot by lazy { View::class.java.getDeclaredMethod("getViewRootImpl").apply { isAccessible = true } }
+    private val registerRtFrame by lazy { vriClass.getDeclaredMethod("registerRtFrameCallback", frameCallbackClass).apply { isAccessible = true } }
+    private val mergeWithNext by lazy {
+        vriClass.getDeclaredMethod("mergeWithNextTransaction", SurfaceControl.Transaction::class.java, Long::class.javaPrimitiveType).apply { isAccessible = true }
+    }
+
+    /** The layer for the launcher window, its size. */
+    private fun obtain(d: View): Boolean {
+        val w = d.width
+        val h = d.height
+        if (w <= 0 || h <= 0 || !d.isAttachedToWindow) return false
+        val current = host
+        if (current != null && (token !== d.windowToken || surface?.isValid != true)) {
+            ctx.log("Home layer: layer dropped")
+            runCatching { current.release() }
+            host = null
+            surface = null
+            proxy = null
+            placedBase = null
+            placedCarrier = null
+            drawnGen = 0
+            committedGen = -1
+        }
+        host?.let {
+            if (width != w || height != h) {
+                it.relayout(w, h)
+                width = w
+                height = h
+            }
+            return true
+        }
+        val context = d.context
+        val display = context.display ?: return false
+        val newHost = SurfaceControlViewHost(context, display, d.windowToken)
+        val newProxy = Proxy(context)
+        val lp = WindowManager.LayoutParams(
+            w, h, WindowManager.LayoutParams.TYPE_APPLICATION,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply { title = "NothingKit home layer" }
+        runCatching {
+            val f = WindowManager.LayoutParams::class.java.getField("inputFeatures")
+            f.setInt(lp, f.getInt(lp) or (1 shl 1)) // INPUT_FEATURE_NO_INPUT_CHANNEL
+        }
+        runCatching {
+            SurfaceControlViewHost::class.java.getMethod("setView", View::class.java, WindowManager.LayoutParams::class.java)
+                .invoke(newHost, newProxy, lp)
+        }.getOrElse { newHost.setView(newProxy, w, h) }
+        val sc = newHost.surfacePackage?.surfaceControl ?: run {
+            newHost.release()
+            return false
+        }
+        SurfaceControl.Transaction().use { t ->
+            t.setVisibility(sc, false)
+            LauncherBlurGate.dimBase()?.first?.let { base ->
+                t.reparent(sc, base)
+                t.setLayer(sc, -2)
+                placedBase = base
+                placedCarrier = base
+            }
+            t.apply()
+        }
+        sentShown = false
+        host = newHost
+        surface = sc
+        proxy = newProxy
+        token = d.windowToken
+        width = w
+        height = h
+        ctx.log("Home layer: created ${w}x$h")
+        return true
+    }
+
+    private class Proxy(context: android.content.Context) : View(context) {
+        init {
+            setWillNotDraw(false)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val root = decor ?: return
+            workspace?.let { ws ->
+                val (x, y) = origin(ws, root)
+                for (i in 0 until ws.childCount) {
+                    val page = ws.getChildAt(i) as? ViewGroup ?: continue
+                    val pageX = x + page.left - ws.scrollX
+                    if (pageX + page.width <= 0 || pageX >= width) continue
+                    for (j in 0 until page.childCount) {
+                        val c = page.getChildAt(j)
+                        draw(canvas, c, pageX + c.left - page.scrollX, y + page.top - ws.scrollY + c.top - page.scrollY)
+                    }
+                }
+            }
+            hotseat?.let { hs ->
+                val (x, y) = origin(hs, root)
+                for (j in 0 until hs.childCount) {
+                    val c = hs.getChildAt(j)
+                    if (c.visibility != VISIBLE && c !is ViewGroup) continue
+                    draw(canvas, c, x + c.left - hs.scrollX, y + c.top - hs.scrollY)
+                }
+            }
+        }
+
+        private fun draw(canvas: Canvas, v: View, x: Float, y: Float) {
+            val count = canvas.save()
+            canvas.translate(x - v.scrollX, y - v.scrollY)
+            try {
+                v.draw(canvas)
+            } finally {
+                canvas.restoreToCount(count)
+            }
+        }
+
+        /** [v]'s layout position in the window (no transforms). */
+        private fun origin(v: View, root: View): Pair<Float, Float> {
+            var x = 0f
+            var y = 0f
+            var p = v.parent as? View
+            x += v.left
+            y += v.top
+            while (p != null && p !== root) {
+                x += p.left - p.scrollX
+                y += p.top - p.scrollY
+                p = p.parent as? View
+            }
+            return x to y
+        }
+    }
+}

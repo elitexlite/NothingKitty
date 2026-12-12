@@ -450,7 +450,8 @@ internal object IconLayer {
             return true
         }
         t.addTransactionCommittedListener(fiv.context.mainExecutor) { run.run() }
-        attached.applyTransactionOnDraw(t)
+        // The icons drawn in the home layer: hidden with that layer's frame showing the icon.
+        if (!HomeLayer.withContentFrame(t)) attached.applyTransactionOnDraw(t)
         root.invalidate()
         root.postDelayed(run, LAND_TIMEOUT_MS)
         return true

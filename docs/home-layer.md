@@ -1,0 +1,102 @@
+# 图标独立成层（HomeLayer）设计
+
+状态：设计 + M0 实验（追踪开关 `I`）。实验结果见 §7。
+
+## 1. 目标
+
+iOS 的主屏幕一直垫在应用和多任务下面：上滑时图标缩小、变暗、变模糊，进多任务时只是更暗、更糊（实测：透明度约 0.6，缩放 0.95，模糊约 0.6，见 `motion-research/10-audit-home.md` §B），从不隐藏。我们现在在"判定为多任务 / 小窗"时把图标淡到 0，再在回桌面时淡回来，这一隐一显带来了大部分不确定性。
+
+目标：图标在任何过渡里都画在模糊下面、卡片下面，不再隐藏；只剩一种模糊；去掉为隐藏图标而生的等待和补丁。
+
+## 2. 为什么现在要藏
+
+启动器窗口只有一张缓冲：图标（Workspace、Hotseat）、卡片（RecentsView）、小窗提示、启动时的浮动图标都画在里面。模糊有两种放法：
+
+- **单层**（`OneLayerBlur`）：AOSP 的 `Overview Blur` 层挂在窗口缓冲上面（锚点 z = MAX），把整张缓冲连同壁纸一起模糊。图标和壁纸糊成一体（RackDefocus），但卡片、提示、浮动图标也被糊掉，于是有了 `LaunchIconLift`、`TipLift`（把它们各自搬到模糊上面的层）。卡片无法这样搬，所以卡片出现前必须离开单层。
+- **原生**（窗口自己的 `setBackgroundBlurRadius`）：只糊窗口下面的壁纸，图标要另靠 HWUI 的 `RenderEffect` 高斯模糊。两种模糊观感不同，切换时会闪。
+
+所以卡片要出现时只能二选一：藏图标，或换模糊。由此产生的东西（审计 10 的 A2、A3）：
+- `HomePeek` 判定为多任务后要等 150ms 才淡出，回桌面时要等卡片完全消失才离开单层（`homeRelease`）；
+- `holdsOneLayer`；小窗提示要等图标淡完才飞入（`outInMs`）；卡片要等图标淡出才能入场（card gate）；
+- 导演的 `BlurMode` 状态机和强制切换（`forcedModes`）；
+- 每帧把 Nothing 在多处隐藏桌面的写入改回来（透明度、可见性、上移 112px）；
+- `LaunchIconLift` / `TipLift` 的整套抬层。
+
+## 3. 新的层次
+
+在启动器窗口的 SurfaceControl（`mBaseSurface`）下面挂子层：
+
+| z（相对窗口） | 内容 |
+|---|---|
+| −2 | **HomeLayer**：Workspace + Hotseat 的内容（一个 `SurfaceControlViewHost`） |
+| −1 | HomeDim（已有） |
+| 0 | 窗口自己的缓冲：卡片、提示、浮动图标、拖拽层上的东西；Workspace / Hotseat 此时不画 |
+
+模糊只用原生的窗口背景模糊（`setBackgroundBlurRadius(base)`）。SurfaceFlinger 画窗口缓冲前先画 z < 0 的子层，背景模糊抓取的是此前合成的一切，所以壁纸 + 图标层 + 压暗被糊成一体（同一个 RackDefocus 内核，同单层），而窗口缓冲里的卡片、提示、浮动图标都在模糊上面，天然清晰。
+
+于是：
+- 单层模糊、`LaunchIconLift`、`TipLift`、`RenderEffect` 图标模糊都不再需要；
+- 卡片出现时图标留在原处，按 iOS 降到 0.6；
+- 不需要"淡完再进"的任何门。
+
+## 4. 绘制与同步
+
+**内容**：层里的代理视图在 `onDraw` 里调 `workspace.draw()` / `hotseat.draw()`，平移到它们的布局位置（父链 left/top 之和，不含任何变换）。`View.draw()` 不应用视图自身的 RenderNode 属性（透明度、平移、缩放、RenderEffect），所以 Nothing 在 BACKGROUND_APP 对 Workspace / Hotseat 本身的隐藏和上移在层里不生效；子视图（每页的 `ShortcutAndWidgetContainer`）的属性仍然生效，实验期间由 `HomePeek` 照旧改写，正式版改为直接画各页的容器。
+
+**变换**：缩放（绕显示中心，Workspace 与 Hotseat 同值同轴，`DirectorDrive.displayCenter`）和透明度不重画内容，而是写在层的 SurfaceControl 上（`setMatrix` / `setAlpha`），和 HomeDim 一样并进启动器那一帧的事务（`registerRtFrameCallback` + `mergeWithNextTransaction`），所以和窗口、模糊、压暗同一次提交。视图本身的缩放照旧由 `HomeScalePresenter` 写（落点、预测都读它），层只读它的值。
+
+**内容重画**：只在 Workspace / Hotseat 子树有变化时（窗口那一帧重建了它们的显示列表）才让代理重画。内容帧走层自己的渲染器，和窗口帧可能差一帧；运动中的变化都走变换，不受影响。
+
+**交接（进）**：先让代理在隐藏状态下画一帧，等这帧提交（`addTransactionCommittedListener`）；之后启动器某一帧开始不画 Workspace / Hotseat，同一帧的事务里显示图标层。像素完全一样，没有重叠帧、没有空帧。
+
+**交接（出）**：启动器恢复画 Workspace / Hotseat 的那一帧，同一事务里隐藏图标层（`applyTransactionOnDraw`）。
+
+**何时在层上**：主屏幕离开静止时上层（导演需求不是 HOME，或模糊 > 0、缩放 ≠ 1、压暗 > 0）；回到静止（HOME 且三者都归位）后下层。宿主自己的状态（抽屉、整理、文件夹、小组件选择）下回到窗口。
+
+## 5. iOS 目标值
+
+| 阶段 | 透明度 | 缩放 | 模糊 |
+|---|---|---|---|
+| 应用中 / 上滑判定为回桌面 | 1（被应用盖住） | 0.88 | 满 |
+| 判定为多任务 / 小窗、多任务中 | 0.6 | 0.95 | 满 |
+| 回桌面 | → 1 | → 1 | → 0 |
+
+透明度和缩放沿用导演现有的弹簧（HomeAlpha 0.23 s、主屏幕弹簧 0.7 s / 0.88）。
+
+## 6. 事前推演（会出什么错）
+
+| # | 风险 | 怎么查 / 对策 |
+|---|---|---|
+| R1 | 窗口背景模糊不包含 z < 0 的子层，图标不被模糊 | E1 录帧直接看；不行就把模糊放到 z −0.5 的独立空层（背景模糊层，同 `Overview Blur`，但在窗口缓冲下面） |
+| R2 | 同一批子 RenderNode 在两个渲染器里画（交接那一帧），硬件层（`LAYER_TYPE_HARDWARE`）属于某个渲染上下文，换上下文出错或重建 | E3 看交接帧；logcat 看 HWUI 报错；`TipLift`、`LaunchIconLift` 已经这样画过浮动视图 |
+| R3 | 内容帧与窗口帧不同步：关闭时 `IconLayer` 落地交还真图标，窗口隐藏 IconLayer 和层里真图标出现不在同一提交，空一帧或重一帧 | E3 专门录落地；对策：落地那一刻用 `SurfaceSyncGroup` 把代理和窗口的下一帧绑在一起 |
+| R4 | 自带 Surface 的小组件（Nothing AI 小组件的 SurfaceView，z −2 在窗口下面）与图标层同 z，且不随层缩放 | E5 看；对策：把这类 Surface 改挂到图标层下面 |
+| R5 | 多一张全屏缓冲（1260×2800×4 ≈ 14 MB，BLAST 最多 3 张） | 静止一段时间后释放代理的缓冲；E4 量内存 |
+| R6 | 每帧多一次渲染（Lucent 毛玻璃卡片的裁剪随缩放变，内容每帧都变） | E4 Perfetto：漏帧、RenderThread 时间 |
+| R7 | 窗口 Surface 重建（主题、配置变化、`LauncherKeepSurface` 之外的情况）后层挂在旧父层上 | 按名字比较父层（同锚点的做法），换了就重挂 |
+| R8 | 层在时用户进抽屉、拖图标（宿主状态），交接出层不及时 | 宿主状态变化在下一帧交回；实验先只看应用相关流程 |
+| R9 | 层还在窗口里没画图标时窗口被截图 / 无障碍读取 | 视图树不变，无障碍不受影响；截图走合成结果，不受影响 |
+| R10 | 导演仍以为模糊在单层上（`input.layered`），强制切换计数增加 | 实验期间可接受；正式版删掉 `BlurMode` |
+
+## 7. M0 实验（追踪开关 `I`）
+
+范围：只做到能回答 R1–R6；不删除任何现有代码，开关关闭时行为不变。
+
+- `I` 时，导演的 `holdsOneLayer()` 报 false（模糊停在原生）；`HomeLayer` 按 §4 上下层；层透明度 = 1 − 0.4 × 卡片可见度（卡片进来时降到 0.6），缩放读 Workspace 的缩放。
+- E1 模糊：应用中上滑停住，录帧，看图标是否和壁纸一起被糊。
+- E2 多任务：上滑停住进多任务、按多任务键，看卡片清晰、图标留在下面。
+- E3 交接：点图标打开（进层）、上滑回桌面落地（出层 + IconLayer 交还），逐帧找空帧 / 重帧。
+- E4 开销：`prof2/prof.sh`，和默认对比。
+- E5 AI 小组件：看它在层上时的位置和模糊。
+
+结果（2026-12-12，录帧 `tools/screen/run.sh`，Amazon 打开 → 回桌面 / 甩回 / 停住进多任务 / 横滑切换）：
+
+- E1 通过：应用中停住时图标和壁纸一起被糊，卡片清晰。
+- E2 通过：多任务里活动卡片（`mBaseSurfaceOverride` = 任务 leash，在整个启动器窗口之下）会盖住层，所以层用 `setRelativeLayer` 挂在模糊载体下 −2，图标在活动卡片下被糊。
+- E3 通过，修过四处：
+  - 窗口里的副本原先用空 `clipBounds` 藏，但子 RenderNode 仍在窗口树里渲染。Lucent 毛玻璃卡片的模糊区域被两棵树各定一次位置，层上多出一块偏下、随缩放晃的暗圆斑。改为层显示时跳过 `CellLayout.dispatchDraw`，子视图只在层的树里。
+  - Lucent 原先在层里退回 Nothing 的位图，交回时材质跳变。现在层显示时，毛玻璃区域建在代理的 ViewRootImpl 上（`LucentBlur.layerRootOf`）：在层的 Surface 上，随层缩放。准备阶段两边都画，透明度链停在页容器一级（`alphaRoot`）。两边材质一致，也没有淡入。
+  - 关闭落地时，IconLayer 的隐藏并进层自己的下一帧（`HomeLayer.withContentFrame`），与真图标出现同一次提交。
+  - 交回要等层以 1 倍、不透明画过一帧再进行。SurfaceFlinger 对 0.9997 倍的层重采样会让边缘发软，下一帧的清晰窗口读作一跳。交接那一步现在只剩 JPEG 噪声和亚像素边线（偏移 < 0.1 截图像素），进、出都一样。
+- 下层判定用精确值（缩放 == 1、模糊 ≤ 0.025）：宿主静止时还残留 1 px 模糊（0.0111），≤ 0.01 会让层一直不下。
+- 未解决：层的内容几乎每帧重画（毛玻璃卡片每帧 `invalidateSelf`，`NTFrostedConstraintLayout` 等子树每帧脏）。E4 开销、E5 AI 小组件还没测。

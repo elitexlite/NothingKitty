@@ -62,6 +62,15 @@ class LucentBlur(
      * hidden), instead of the card switching from its bare tint to the blur in one frame.
      */
     private val fadeInMs: Long = 0,
+    /**
+     * A second view root for [view]'s region, or null: the launcher's home layer (`HomeLayer`)
+     * draws the icons in a layer of its own, whose regions must sit on that layer (scaled with
+     * it, under its content). The pair's second: draw only there (the layer shows the card), else
+     * in both (the layer is being prepared while the window still shows the card).
+     */
+    private val layerRootOf: ((View) -> Pair<Any, Boolean>?)? = null,
+    /** Views whose own alpha and ancestors' don't reach the region (the home layer draws from them down). */
+    private val alphaRoot: ((View) -> Boolean)? = null,
 ) {
     private class Access(val backdrop: Field, val clip: Field, val tint: Field, val paint: Field)
     private class Blur(val viewRoot: Any, val drawable: Drawable, val access: Access, var owner: WeakReference<View>) {
@@ -220,7 +229,24 @@ class LucentBlur(
                         blur.corner = corner
                     }
                     apply(self, blur, view, null)
-                    blur.drawable.draw(canvas)
+                    val layer = layerRootOf?.invoke(view)
+                    if (layer == null) {
+                        layerBlurs.remove(self)
+                    } else {
+                        var extra = layerBlurs[self]
+                        if (extra == null || extra.viewRoot !== layer.first) {
+                            extra = Blur(layer.first, newBlur(layer.first), access, WeakReference(view))
+                            layerBlurs[self] = extra
+                        }
+                        extra.drawable.bounds = self.bounds
+                        if (corner != extra.corner) {
+                            setCorner.invoke(extra.drawable, corner)
+                            extra.corner = corner
+                        }
+                        follow(blur, extra)
+                        extra.drawable.draw(canvas)
+                    }
+                    if (layer?.second != true) blur.drawable.draw(canvas)
                     // The view's own alpha reaches the rim through the canvas; the region's
                     // fade-in does not (the rim stood at full strength on a still clear card).
                     rim = rimOf(blur)
@@ -233,6 +259,17 @@ class LucentBlur(
             }.onFailure { ctx.logError("Lucent live blur draw failed", it) }.getOrDefault(false)
             if (handled) null else chain.proceed()
         }
+    }
+
+    /** Frosted drawable → its region on the home layer's surface ([layerRootOf]), following its own. */
+    private val layerBlurs = WeakHashMap<Drawable, Blur>()
+
+    private fun follow(blur: Blur, extra: Blur) {
+        if (extra.alpha == blur.alpha && extra.radius == blur.radius) return
+        extra.alpha = blur.alpha
+        extra.radius = blur.radius
+        extra.drawable.alpha = blur.alpha
+        setRadius.invoke(extra.drawable, blur.radius)
     }
 
     /** SRC_OVER: its own SRC clears what the window drew below it. */
@@ -288,6 +325,7 @@ class LucentBlur(
                 }
                 if (!view.isAttachedToWindow) continue
                 if (apply(frosted, blur, view, passAlpha)) frosted.invalidateSelf()
+                layerBlurs[frosted]?.let { follow(blur, it) }
                 // The region's alpha needs no redraw, the rim does; and the launcher's cards have
                 // no View callback, so invalidateSelf reaches nobody (the rim stayed as last drawn:
                 // full, from the first frame of a fade-in).
@@ -349,6 +387,13 @@ class LucentBlur(
             val known = memo?.get(v)
             if (known != null) {
                 above = known
+                break
+            }
+            if (alphaRoot?.invoke(v) == true) {
+                if (n < chainAlpha.size) {
+                    chain.add(v)
+                    chainAlpha[n++] = 1f
+                }
                 break
             }
             var own: Float

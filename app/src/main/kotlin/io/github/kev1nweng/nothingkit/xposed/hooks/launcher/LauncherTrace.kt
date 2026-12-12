@@ -93,12 +93,13 @@ internal object LauncherTrace {
         this.ctx = ctx
         verbose = true
         // Shadow mode alone keeps the hooks' own per-frame trace lines off.
-        on = flags.any { it != 's' && it != 'N' && it != 'm' && it != 't' }
+        on = flags.any { it != 's' && it != 'N' && it != 'm' && it != 't' && it != 'I' }
         ctx.log("TRACE on: $flags")
         // `m`: the director drives HomeAlpha, the tip and the card gate (M2), on top of the shadow.
         if ('s' in flags || 'm' in flags || LauncherDirector.byDefault) runCatching { DirectorShadow.install(ctx, drive = 'm' in flags || LauncherDirector.byDefault) }.onFailure { ctx.logError("TRACE shadow", it) }
         // The small-window tip drawn above the one-layer blur: with the director, or `t` (with `m`).
         if ('t' in flags || 'm' in flags || LauncherDirector.byDefault) runCatching { TipLift.install(ctx) }.onFailure { ctx.logError("TRACE tip lift", it) }
+        if ('I' in flags) HomeLayer.install(ctx)
         if ('d' in flags) installDepth(ctx)
         if ('L' in flags) runCatching { LatencyProbe.install(ctx) }.onFailure { ctx.logError("TRACE latency probe", it) }
         if ('e' in flags) installEvents(ctx)

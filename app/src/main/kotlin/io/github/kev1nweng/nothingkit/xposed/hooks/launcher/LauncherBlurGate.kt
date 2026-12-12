@@ -155,6 +155,21 @@ internal object LauncherBlurGate {
         if (base != null && base.isValid) base to -1 else null
     }.getOrNull()
 
+    private var overrideSurfaceField: java.lang.reflect.Field? = null
+
+    /**
+     * The window surface and the surface whose background blur is the home screen's: the base
+     * surface, or an override (overview's live tile puts the blur on the app's task surface,
+     * under the whole launcher window).
+     */
+    fun blurCarrier(): Pair<android.view.SurfaceControl, android.view.SurfaceControl>? = runCatching {
+        val c = lastDepthController?.get() ?: return null
+        val base = baseSurfaceField?.get(c) as? android.view.SurfaceControl ?: return null
+        if (!base.isValid) return null
+        val over = overrideSurfaceField?.get(c) as? android.view.SurfaceControl
+        base to (over?.takeIf { it.isValid } ?: base)
+    }.getOrNull()
+
     fun dimParent(): Pair<android.view.SurfaceControl, Int>? = runCatching {
         val c = lastDepthController?.get() ?: return null
         val blur = blurSurfaceField?.get(c) as? android.view.SurfaceControl
@@ -269,6 +284,7 @@ internal object LauncherBlurGate {
         val baseSurface = depthController.getDeclaredField("mBaseSurface").apply { isAccessible = true }
         blurSurfaceField = blurSurface
         baseSurfaceField = baseSurface
+        overrideSurfaceField = runCatching { depthController.getDeclaredField("mBaseSurfaceOverride").apply { isAccessible = true } }.getOrNull()
         runCatching { dimFollowsNewBlur(ctx, depthController, blurSurface) }
             .onFailure { ctx.logError("Home dim: not moved with new blur layers", it) }
         val setBlurRadius = android.view.SurfaceControl.Transaction::class.java
