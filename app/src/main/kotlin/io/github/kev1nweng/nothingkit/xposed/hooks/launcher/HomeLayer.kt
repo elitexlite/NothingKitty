@@ -266,6 +266,12 @@ internal object HomeLayer {
             if (committedGen != drawnGen && !(committedGen >= freshGen && ++waited > 4)) return
             setFrost(2)
             shown = true
+            // From what the window drew (a swipe up from home hands in ≈65 ms into overview,
+            // while the host fades the icons out: the layer's own goal brought them back for a
+            // frame, a full-screen flash of sharper, brighter icons), then on to its goal.
+            alphaShown = (workspace?.alpha ?: 1f).coerceIn(0f, 1f)
+            alphaVel = 0f
+            alphaNanos = System.nanoTime()
             rerecord()
             LauncherTrace.write("H layer in gen=$committedGen/$drawnGen waited=$waited")
             waited = 0
