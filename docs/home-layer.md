@@ -111,4 +111,20 @@ iOS 的主屏幕一直垫在应用和多任务下面：上滑时图标缩小、�
   | RenderThread DrawFrame 次数 / 平均 | 4856 / 2.54 ms | 7135 / 1.88 ms |
 
   窗口自己的帧变便宜（RT p50 2.86 → 1.65 ms，不再画图标），但层多了约 2300 次内容重画，SurfaceFlinger 多合成一张全屏层（RenderEngine +23 %）。超时率变差主要来自前者。
-- 未解决：层的内容几乎每帧重画（毛玻璃卡片每帧 `invalidateSelf`，`NTFrostedConstraintLayout` 等子树每帧脏）。这是转正前要先解决的；静止时释放代理缓冲（R5）也还没做。E5 AI 小组件还没测。
+- 每帧重画的来源（`ViewGroup.onDescendantInvalidated` 上挂栈追出来的），两处都已修：
+  - `HomeScalePresenter` 每一步缩放都调 Nothing 的 `Workspace.syncFrostedBackdropScale`，每张毛玻璃卡片重新对齐位图偏移并 `invalidateSelf`。层显示时卡片按 1 倍画实时模糊，这一步没有意义，跳过；交回时补同步一次。
+  - 屏幕外页面的子视图：窗口跳过了它们，层也不画，脏标记永远清不掉，于是"有变化"每帧成立。现在只检查、只失效层真正画的视图（`forEachDrawn`，代理的绘制走同一个遍历）。层隐藏且不需要时内容变化只记为过期，上层前重画一次，上层等这次重画提交（之后的持续变化最多晚一次重画）。
+  - 每轮打开 + 回桌面的重画：约 196 次 → 约 38 次，剩下的是点击涟漪、落地交接、文件夹预览这类真实变化。
+- E4 重测（修后，同样负载）：
+
+  | | 默认 | 层 (`I`) |
+  |---|---|---|
+  | 启动器帧超时（framestats） | 2.7 % | 2.2 % |
+  | 帧总时长 p50 / p99 | 5.54 / 25.7 ms | 4.45 / 23.9 ms |
+  | App Deadline Missed（时间线） | 118 | 92 |
+  | 启动器 CPU（其中 RenderThread） | 34.4 s (12.5) | 31.8 s (9.5) |
+  | SF CPU（其中 RenderEngine） | 26.8 s (4.8) | 29.4 s (6.4) |
+  | RenderThread DrawFrame 次数 / 平均 | 4743 / 2.59 ms | 5337 / 1.73 ms |
+
+  默认组两次的超时率是 1.8 % 和 2.7 %，次间波动和组间差别同量级：启动器一侧至少不比默认差，CPU 少 7 %。代价在 SurfaceFlinger：多合成一张全屏层，RenderEngine +34 %（+1.6 s / 71 s）。
+- 未解决：静止时释放代理缓冲（R5）、SurfaceFlinger 多出的合成开销；E5 AI 小组件还没测。

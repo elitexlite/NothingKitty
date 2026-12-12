@@ -50,12 +50,15 @@ internal object HomeLayer {
     /** Content generations: drawn by the proxy, committed by SurfaceFlinger. */
     private var drawnGen = 0
     private var committedGen = -1
+    /** The content changed while hidden; redrawn at the next hand-in. */
+    private var stale = false
+    /** The redraw a hand-in waits for at least. */
+    private var freshGen = 0
 
     /** The layer shows the icons (the window's copies are clipped away). */
     private var shown = false
     private var wanted = false
     private var waited = 0
-    private var dirtyLogs = 0
     private var placedBase: SurfaceControl? = null
     private var placedCarrier: SurfaceControl? = null
     private val setRelativeLayer by lazy {
@@ -123,8 +126,8 @@ internal object HomeLayer {
     private fun setFrost(mode: Int) {
         if (frost == mode) return
         frost = mode
-        workspace?.let(::invalidateTree)
-        hotseat?.let(::invalidateTree)
+        val w = proxy?.width?.takeIf { it > 0 } ?: decor?.width ?: return
+        forEachDrawn(w) { v, _, _ -> invalidateTree(v) }
     }
 
     private fun invalidateTree(v: View) {
@@ -209,10 +212,15 @@ internal object HomeLayer {
         val d = decor ?: return
         if (wanted && !shown) {
             if (!obtain(d)) return
-            if (drawnGen == 0) redraw()
-            // Shown once the latest content is on SurfaceFlinger; content changing every frame
-            // (frosted cards following the scale) is taken one frame stale after 4 frames.
-            if (committedGen != drawnGen && !(committedGen > 0 && ++waited > 4)) return
+            if (drawnGen == 0 || stale) {
+                stale = false
+                redraw()
+                freshGen = drawnGen
+            }
+            // Shown once the latest content is on SurfaceFlinger. Content that keeps changing
+            // (a ripple, a widget) is taken a redraw behind after 4 frames, never older than the
+            // redraw made for this hand-in.
+            if (committedGen != drawnGen && !(committedGen >= freshGen && ++waited > 4)) return
             setFrost(2)
             shown = true
             rerecord()
@@ -229,6 +237,7 @@ internal object HomeLayer {
             setFrost(0)
             shown = false
             rerecord()
+            workspace?.let(HomeScalePresenter::syncFrost)
             LauncherTrace.write("H layer out")
         }
     }
@@ -238,19 +247,13 @@ internal object HomeLayer {
         val d = decor ?: return
         if (host == null && !obtain(d)) return
         val ws = workspace ?: return
-        if (ws.isDirty || hotseat?.isDirty == true || pagesDirty(ws) || drawnGen == 0) {
-            if (LauncherTrace.on && dirtyLogs < 0) {
-                dirtyLogs++
-                val out = ArrayList<String>()
-                fun walk(v: View, depth: Int) {
-                    if (!v.isDirty) return
-                    val kids = (v as? ViewGroup)?.let { g -> (0 until g.childCount).map { g.getChildAt(it) }.filter { it.isDirty } } ?: emptyList()
-                    if (kids.isEmpty() || depth > 6) out.add(v.javaClass.simpleName + "#" + Integer.toHexString(System.identityHashCode(v))) else kids.forEach { walk(it, depth + 1) }
-                }
-                walk(ws, 0)
-                hotseat?.let { walk(it, 0) }
-                LauncherTrace.write("H dirty shown=$shown ${out.take(6)}")
-            }
+        val dirty = contentDirty() || drawnGen == 0
+        // Hidden at rest: the window draws the icons, and nothing is shown from the layer until
+        // a hand-in, which redraws it first. Redrawing it with every widget update there was
+        // most of its frames.
+        if (dirty && !wanted && !shown) {
+            stale = true
+        } else if (dirty) {
             redraw()
         }
         val sc = surface?.takeIf { it.isValid } ?: return
@@ -291,12 +294,52 @@ internal object HomeLayer {
         withFrame(d, t)
     }
 
-    private fun pagesDirty(ws: ViewGroup): Boolean {
-        for (i in 0 until ws.childCount) {
-            val page = ws.getChildAt(i) as? ViewGroup ?: continue
-            if (page.isDirty) return true
-            for (j in 0 until page.childCount) if (page.getChildAt(j).isDirty) return true
+    /**
+     * The views the layer draws: each on-screen page's children and the hotseat's, with their
+     * positions in the layer. Pages off screen are never drawn by anyone while the layer shows
+     * them (the window skips their children), so their dirty flags are never cleared: only
+     * what is drawn may tell the layer to redraw, or it redrew every frame.
+     */
+    private inline fun forEachDrawn(width: Int, action: (View, Float, Float) -> Unit) {
+        val root = decor ?: return
+        workspace?.let { ws ->
+            val (x, y) = origin(ws, root)
+            for (i in 0 until ws.childCount) {
+                val page = ws.getChildAt(i) as? ViewGroup ?: continue
+                val pageX = x + page.left - ws.scrollX
+                if (pageX + page.width <= 0 || pageX >= width) continue
+                for (j in 0 until page.childCount) {
+                    val c = page.getChildAt(j)
+                    action(c, pageX + c.left - page.scrollX, y + page.top - ws.scrollY + c.top - page.scrollY)
+                }
+            }
         }
+        hotseat?.let { hs ->
+            val (x, y) = origin(hs, root)
+            for (j in 0 until hs.childCount) {
+                val c = hs.getChildAt(j)
+                if (c.visibility != View.VISIBLE && c !is ViewGroup) continue
+                action(c, x + c.left - hs.scrollX, y + c.top - hs.scrollY)
+            }
+        }
+    }
+
+    /** [v]'s layout position in the window (no transforms). */
+    private fun origin(v: View, root: View): Pair<Float, Float> {
+        var x = v.left.toFloat()
+        var y = v.top.toFloat()
+        var p = v.parent as? View
+        while (p != null && p !== root) {
+            x += p.left - p.scrollX
+            y += p.top - p.scrollY
+            p = p.parent as? View
+        }
+        return x to y
+    }
+
+    private fun contentDirty(): Boolean {
+        val w = proxy?.width?.takeIf { it > 0 } ?: decor?.width ?: return false
+        forEachDrawn(w) { v, _, _ -> if (v.isDirty) return true }
         return false
     }
 
@@ -434,27 +477,7 @@ internal object HomeLayer {
         }
 
         override fun onDraw(canvas: Canvas) {
-            val root = decor ?: return
-            workspace?.let { ws ->
-                val (x, y) = origin(ws, root)
-                for (i in 0 until ws.childCount) {
-                    val page = ws.getChildAt(i) as? ViewGroup ?: continue
-                    val pageX = x + page.left - ws.scrollX
-                    if (pageX + page.width <= 0 || pageX >= width) continue
-                    for (j in 0 until page.childCount) {
-                        val c = page.getChildAt(j)
-                        draw(canvas, c, pageX + c.left - page.scrollX, y + page.top - ws.scrollY + c.top - page.scrollY)
-                    }
-                }
-            }
-            hotseat?.let { hs ->
-                val (x, y) = origin(hs, root)
-                for (j in 0 until hs.childCount) {
-                    val c = hs.getChildAt(j)
-                    if (c.visibility != VISIBLE && c !is ViewGroup) continue
-                    draw(canvas, c, x + c.left - hs.scrollX, y + c.top - hs.scrollY)
-                }
-            }
+            forEachDrawn(width) { v, x, y -> draw(canvas, v, x, y) }
         }
 
         private fun draw(canvas: Canvas, v: View, x: Float, y: Float) {
@@ -465,21 +488,6 @@ internal object HomeLayer {
             } finally {
                 canvas.restoreToCount(count)
             }
-        }
-
-        /** [v]'s layout position in the window (no transforms). */
-        private fun origin(v: View, root: View): Pair<Float, Float> {
-            var x = 0f
-            var y = 0f
-            var p = v.parent as? View
-            x += v.left
-            y += v.top
-            while (p != null && p !== root) {
-                x += p.left - p.scrollX
-                y += p.top - p.scrollY
-                p = p.parent as? View
-            }
-            return x to y
         }
     }
 }

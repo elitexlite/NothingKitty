@@ -204,6 +204,12 @@ internal object HomeScalePresenter {
      * X call, made last, syncs once with both in place.
      */
     private var quietFrostSync = false
+    private var frostSync: java.lang.reflect.Method? = null
+
+    /** Nothing's frost sync for [workspace]'s current scale. */
+    fun syncFrost(workspace: View) {
+        frostSync?.let { runCatching { it.invoke(workspace) } }
+    }
 
     private fun set(view: View, scale: Float) {
         if (view.scaleY != scale) {
@@ -339,7 +345,11 @@ internal object HomeScalePresenter {
     fun install(ctx: HookContext) {
         runCatching {
             val sync = ctx.findClass("com.android.launcher3.Workspace").getDeclaredMethod("syncFrostedBackdropScale")
-            ctx.module.hook(sync).intercept { chain -> if (quietFrostSync) null else chain.proceed() }
+            frostSync = sync
+            // While the home layer draws the icons, its cards are drawn unscaled with a live blur
+            // (the layer is scaled by SurfaceFlinger): Nothing's backdrop offsets would only
+            // re-record every card each frame. Synced once when the window takes them back.
+            ctx.module.hook(sync).intercept { chain -> if (quietFrostSync || HomeLayer.showing()) null else chain.proceed() }
             ctx.findClass("com.android.launcher3.Workspace").declaredMethods
                 .filter { it.name == "setScaleX" || it.name == "setScaleY" }.forEach { runCatching { ctx.deoptimize(it) } }
         }.onFailure { ctx.logError("Workspace frost sync left twice per scale", it) }
