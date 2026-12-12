@@ -472,6 +472,7 @@ internal object DirectorDrive {
     }
 
     private fun log() {
+        if (!LauncherTrace.on) return
         val line = "own=${home.ownsAlpha} heading=${home.heading} content=${home.content} gate=${home.cardsMayEnter} " +
             "layered=${input.layered} tipWanted=$tipWanted forced=${home.forcedSwitches}/${home.forcedHandbacks}/${home.forcedModes}/${home.forcedBlurHandbacks}/${home.forcedScaleHandbacks} mode=${home.mode} ownBlur=${home.ownsBlur} ownScale=${home.ownsScale}"
         if (line != last) {

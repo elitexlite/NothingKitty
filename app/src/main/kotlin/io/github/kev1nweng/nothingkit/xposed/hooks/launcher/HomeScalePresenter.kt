@@ -197,9 +197,24 @@ internal object HomeScalePresenter {
     /** Frame time of the frame being drawn (pre-draw runs inside it). */
     private fun now(): Long = android.view.animation.AnimationUtils.currentAnimationTimeMillis() * 1_000_000L
 
+    /**
+     * Nothing's `Workspace.setScaleX` / `setScaleY` each end in `syncFrostedBackdropScale` (the
+     * frosted backdrop's scale and every card widget's frost, ≈1% of the launcher's main thread while
+     * the home screen zooms), which only reads the X scale: setting both, the Y call skips it and the
+     * X call, made last, syncs once with both in place.
+     */
+    private var quietFrostSync = false
+
     private fun set(view: View, scale: Float) {
+        if (view.scaleY != scale) {
+            quietFrostSync = view.scaleX != scale
+            try {
+                view.scaleY = scale
+            } finally {
+                quietFrostSync = false
+            }
+        }
         if (view.scaleX != scale) view.scaleX = scale
-        if (view.scaleY != scale) view.scaleY = scale
     }
 
     private fun of(view: View) = presented.getOrPut(view) { Presented(view, view.scaleX) }
@@ -322,6 +337,12 @@ internal object HomeScalePresenter {
     }
 
     fun install(ctx: HookContext) {
+        runCatching {
+            val sync = ctx.findClass("com.android.launcher3.Workspace").getDeclaredMethod("syncFrostedBackdropScale")
+            ctx.module.hook(sync).intercept { chain -> if (quietFrostSync) null else chain.proceed() }
+            ctx.findClass("com.android.launcher3.Workspace").declaredMethods
+                .filter { it.name == "setScaleX" || it.name == "setScaleY" }.forEach { runCatching { ctx.deoptimize(it) } }
+        }.onFailure { ctx.logError("Workspace frost sync left twice per scale", it) }
         val factory = ctx.findClass("com.android.launcher3.util.MultiScalePropertyFactory")
         val apply = factory.getDeclaredMethod("apply", View::class.java, Float::class.javaPrimitiveType)
         // `apply` is two calls long: deoptimize its caller so the hook is not inlined away.

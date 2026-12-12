@@ -116,7 +116,7 @@ internal object HomeDim {
 
     private fun apply(alpha: Float) {
         if (failed) return
-        if (kotlin.math.abs(alpha - logged) >= 0.05f || (alpha == 0f) != (logged == 0f)) {
+        if (LauncherTrace.on && (kotlin.math.abs(alpha - logged) >= 0.05f || (alpha == 0f) != (logged == 0f))) {
             logged = alpha
             LauncherTrace.write("D dim ${"%.2f".format(alpha)} where=${LauncherBlurGate.dimParent()?.second} shown=$shown")
         }
@@ -124,7 +124,7 @@ internal object HomeDim {
             val where = if (alpha > 0.001f) LauncherBlurGate.dimParent()?.let(::attachable) else null
             if ((where == null) != lastNull) {
                 lastNull = where == null
-                LauncherTrace.write("D dim parent ${where?.second} alpha=${"%.2f".format(alpha)} layer=${layer?.isValid}")
+                if (LauncherTrace.on) LauncherTrace.write("D dim parent ${where?.second} alpha=${"%.2f".format(alpha)} layer=${layer?.isValid}")
             }
             // Called every frame the director drives: a transaction is applied only when something
             // changed (each `apply` is a synchronous binder call to SurfaceFlinger, ≈0.2 ms of the
