@@ -126,25 +126,36 @@ internal object HomeDim {
                 lastNull = where == null
                 LauncherTrace.write("D dim parent ${where?.second} alpha=${"%.2f".format(alpha)} layer=${layer?.isValid}")
             }
+            // Called every frame the director drives: a transaction is applied only when something
+            // changed (each `apply` is a synchronous binder call to SurfaceFlinger, ≈0.2 ms of the
+            // main thread; an unchanged dim, mostly 0, sent an empty one every frame).
             val t = SurfaceControl.Transaction()
+            var dirty = false
             if (where == null) {
-                layer?.let { if (it.isValid && shown != 0f) t.setVisibility(it, false) }
+                layer?.let { if (it.isValid && shown != 0f) { t.setVisibility(it, false); dirty = true } }
                 shown = 0f
             } else {
+                val had = layer?.isValid == true
                 val l = ensure(where.first, t)
+                if (!had) dirty = true
                 if (parent !== where.first || z != where.second || !l.isValid) {
                     t.reparent(l, where.first)
                     parent = where.first
+                    dirty = true
                 }
                 if (z != where.second) {
                     t.setLayer(l, where.second)
                     z = where.second
+                    dirty = true
                 }
-                t.setAlpha(l, alpha)
-                if (shown <= 0f) t.setVisibility(l, true)
+                if (alpha != shown || dirty) {
+                    t.setAlpha(l, alpha)
+                    if (shown <= 0f) t.setVisibility(l, true)
+                    dirty = true
+                }
                 shown = alpha
             }
-            t.apply()
+            if (dirty) t.apply()
             t.close()
         }.onFailure {
             failed = true
