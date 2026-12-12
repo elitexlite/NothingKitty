@@ -1,0 +1,117 @@
+package io.github.kev1nweng.nothingkit.xposed.hooks.launcher
+
+import android.view.SurfaceControl
+import android.view.View
+import io.github.kev1nweng.nothingkit.xposed.HookContext
+
+/**
+ * The home screen stays drawn under apps (docs/gesture-start.md §11). A stopped launcher's
+ * `ViewRootImpl` destroys its window surface (`setWindowStopped(true)`, and `updateSurfaceControl`
+ * on the relayout that hides it); a swipe up from an app then made WM show the old, emptied
+ * surface ≈45 ms in, the launcher a new one ≈90 ms in, drawn ≈110 ms in and shown with the
+ * transition's sync ≈150 ms in. Meanwhile the app's window was already moving over the bare,
+ * sharp wallpaper (no icons, no blur: those are the window's children).
+ *
+ * Here the launcher's own window keeps its surface, its last buffer and its child layers (the
+ * blur and dim) while stopped; its view caches are still freed. Shown again, it is the same
+ * surface (WM's `setClientSurface` keeps the drawn state for it), so the blurred home screen is
+ * there from WM's show, before the app's window moves, and the next frames draw into it. iOS keeps
+ * the home screen alive under apps the same way. Trace flag `7` switches it off.
+ */
+internal object LauncherKeepSurface {
+    fun install(ctx: HookContext) {
+        if (LauncherTrace.has('7')) return
+        val vri = ctx.findClass("android.view.ViewRootImpl")
+        val launcherClass = ctx.findClass("com.android.launcher3.Launcher")
+        val viewField = vri.getDeclaredField("mView").apply { isAccessible = true }
+        val stoppedField = vri.getDeclaredField("mStopped").apply { isAccessible = true }
+        val scField = vri.getDeclaredField("mSurfaceControl").apply { isAccessible = true }
+        val attachField = vri.getDeclaredField("mAttachInfo").apply { isAccessible = true }
+        val rendererField = ctx.findClass("android.view.View\$AttachInfo").getDeclaredField("mThreadedRenderer").apply { isAccessible = true }
+        val renderer = ctx.findClass("android.view.ThreadedRenderer")
+        val setStopped = ctx.findClass("android.graphics.HardwareRenderer").getDeclaredMethod("setStopped", Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        val destroyResources = renderer.getDeclaredMethod("destroyHardwareResources", View::class.java).apply { isAccessible = true }
+        val windowStopped = vri.getDeclaredMethod("setWindowStopped", Boolean::class.javaPrimitiveType)
+        val updateSurface = vri.getDeclaredMethod("updateSurfaceControl", Int::class.javaPrimitiveType)
+
+        // The decor's context is a DecorContext over the application: the activity is its window's.
+        val decorWindow = ctx.findClass("com.android.internal.policy.DecorView").getDeclaredField("mWindow").apply { isAccessible = true }
+        fun isLauncher(root: Any): Boolean {
+            val decor = viewField.get(root) as? View ?: return false
+            if (!decorWindow.declaringClass.isInstance(decor)) return false
+            val c = (decorWindow.get(decor) as? android.view.Window)?.context ?: return false
+            return launcherClass.isInstance(c)
+        }
+
+        ctx.module.hook(windowStopped).intercept { chain ->
+            val stopping = chain.getArg(0) as Boolean
+            val root = chain.thisObject
+            if (!stopping || stoppedField.getBoolean(root) || !runCatching { isLauncher(root) }.getOrDefault(false)) {
+                return@intercept chain.proceed()
+            }
+            // Stopped as the host does, minus the surface: rendering stops, view caches go.
+            runCatching {
+                stoppedField.setBoolean(root, true)
+                val r = rendererField.get(attachField.get(root))
+                if (r != null) {
+                    setStopped.invoke(r, true)
+                    destroyResources.invoke(r, viewField.get(root))
+                }
+                LauncherTrace.log { "keep surface: stopped, surface kept" }
+            }.onFailure {
+                ctx.logError("Launcher keep surface: stop", it)
+                // Half-applied: the host's own stop (it checks mStopped, so reset it first).
+                stoppedField.setBoolean(root, false)
+                return@intercept chain.proceed()
+            }
+            null
+        }
+        ctx.module.hook(updateSurface).intercept { chain ->
+            val visibility = chain.getArg(0) as Int
+            val root = chain.thisObject
+            // Hidden (GONE / INVISIBLE): the host releases the surface. The launcher's stays.
+            if (visibility != View.VISIBLE && runCatching {
+                    (scField.get(root) as SurfaceControl).isValid && isLauncher(root)
+                }.getOrDefault(false)
+            ) {
+                LauncherTrace.log { "keep surface: hidden, surface kept" }
+                return@intercept 0
+            }
+            chain.proceed()
+        }
+        keepBlur(ctx)
+        ctx.log("Launcher keeps its window surface while stopped")
+    }
+
+    /**
+     * The depth controller's blur layer ("Overview Blur", a child of the window surface) stays too.
+     * Stock drops it on stop (`DepthController.setActivityStarted(false)` → `setBaseSurface(null)`),
+     * but the removal is lost (`applyDepthAndBlur` returns early with no base surface), which only
+     * the destroyed window surface used to cover: kept, every stop left a layer at its last radius
+     * under the home screen (all of it blurred) and the next start made another. So while the
+     * window surface is alive the base stays; a replaced base takes the old layer off itself.
+     */
+    private fun keepBlur(ctx: HookContext) {
+        val depth = ctx.findClass("com.android.quickstep.util.BaseDepthControllerImpl")
+        val baseField = depth.getDeclaredField("mBaseSurface").apply { isAccessible = true }
+        val blurField = depth.getDeclaredField("mBlurSurface").apply { isAccessible = true }
+        val setBase = depth.getDeclaredMethod("setBaseSurface", SurfaceControl::class.java)
+        ctx.module.hook(setBase).intercept { chain ->
+            val next = chain.getArg(0) as SurfaceControl?
+            val self = chain.thisObject
+            val base = baseField.get(self) as SurfaceControl?
+            val blur = blurField.get(self) as SurfaceControl?
+            if (next == null && base != null && base.isValid) {
+                LauncherTrace.log { "keep surface: blur kept (base stays)" }
+                return@intercept null
+            }
+            if (next != null && base != null && next !== base && blur != null) {
+                // A new window surface: the old layer would stay parented to the old one.
+                runCatching { SurfaceControl.Transaction().reparent(blur, null).apply(); blur.release() }
+                blurField.set(self, null)
+                LauncherTrace.log { "keep surface: blur moved to a new base" }
+            }
+            chain.proceed()
+        }
+    }
+}

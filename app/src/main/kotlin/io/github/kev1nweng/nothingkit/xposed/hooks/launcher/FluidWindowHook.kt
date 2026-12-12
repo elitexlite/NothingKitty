@@ -437,6 +437,7 @@ object FluidWindowHook : Hook {
         if (sfGenie) runCatching { squareLaunchIcon(ctx) }.onFailure { ctx.logError("Fluid window: icon keeps the rect's shape", it) }
         runCatching { DragFollow.install(ctx) }.onFailure { ctx.logError("Fluid window: the drag shows the finger as of the frame", it) }
         runCatching { DragCatchup.install(ctx) }.onFailure { ctx.logError("Fluid window: a swipe's first frame jumps to the finger", it) }
+        runCatching { LauncherKeepSurface.install(ctx) }.onFailure { ctx.logError("Fluid window: the home screen is redrawn after apps", it) }
         if (sfGenie) runCatching { watchFloatingIcons(ctx) }.onFailure { ctx.logError("Fluid window: folder flights keep the icon inset", it) }
         if (sfGenie && genieLocal && LauncherDirector.sink()) {
             runCatching { installSink(ctx) }.onFailure { ctx.logError("Fluid window: sink unavailable", it) }

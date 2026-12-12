@@ -294,3 +294,15 @@ iOS 27 模拟器（iPhone 17 Pro），全屏洋红应用，用模拟器的触摸
 | 弹簧（纯 iOS） | 14–17 px | 23–24 px |
 
 iOS 模拟器同类动作冲过 27–33 px（9–11 pt）。前馈在停手后还要保持 20 ms 才收回，等于把目标再往前推最多 48 px，弹簧把这段也冲过去，所以默认不加前馈。逐帧截图（120 fps）：拖动段的回摆与日志一致；松手进多任务、快甩回桌面的飞行均连续，没有回跳。快甩起手几帧桌面图标未模糊，是 §9 之后就有的已知问题，与弹簧无关。
+
+## 11. 快甩起手的清晰壁纸（2026-12-12）
+
+现象：从 app 快甩起手，app 窗口刚开始缩小的 0–11 帧（6 次里 4 次）下面是清晰壁纸，没有图标，也没有模糊；到 +110–146 ms 才出现模糊的桌面。导演层的模糊通道起手时已经是 1.0，所以不是模糊渐入太慢。
+
+根因：启动器停止后，它自己的 `ViewRootImpl` 会销毁窗口 surface（Android 17 的窗口 surface 由客户端创建：隐藏时的 relayout 走 `updateSurfaceControl(GONE)`，停止时走 `setWindowStopped(true)` → `destroySurface()`）。模糊层和压暗层都是这个窗口的子层，会一起消失。手势一开始，WM 在约 +45 ms 显示的是旧 surface，但它已经被客户端清空（`SURFACE SHOW (performLayout)` #10669）；启动器在约 +90 ms 建新 surface（`setClientSurface` #10700），+110 ms 画完，再跟着转场的 sync 在约 +150 ms 显示。这期间 app 窗口已经在动，下面只有壁纸。
+
+做法（`LauncherKeepSurface`）：启动器窗口停止或隐藏时保留 surface、最后一帧 buffer 和子层，view 的缓存照常释放（`HardwareRenderer.setStopped`、`destroyHardwareResources`）。重新显示时还是同一个 surface，WM 的 `setClientSurface` 认出是同一个就保留已绘制状态，所以模糊的桌面在 WM 显示时就已经在，接下来的帧直接画进去。iOS 的桌面在 app 下面也是一直活着的。这样做没有遮盖层，也不用猜 WM 什么时候显示。代价是停止期间多占一组全屏 buffer。trace flag `7` 可以关掉它。
+
+模糊层也要一起保留：停止时 `DepthController.setActivityStarted(false)` 会调用 `setBaseSurface(null)`，host 生成的移除事务被 `applyDepthAndBlur` 丢掉（base 为 null 时直接 return）。以前 surface 一销毁就把它带走了；surface 保留后，每次停止都会留下一个停在最后半径的 Overview Blur，桌面整个被模糊（第一版就出了这个 bug）。现在 surface 还有效时 base 不清空，同一个模糊层留到下次启动；如果 base 换成了新 surface，旧模糊层由我们自己移除。
+
+验证：Home 键和多任务进出各循环 3–5 次，回到桌面后都没有残留的 Overview Blur；Home 键回桌面第一帧就是模糊桌面，没有闪旧画面。快甩时清晰壁纸从 6 次里 4 次降到 6 次里 1 次。剩下这一次里，WM 没有立即显示保留的 surface，而是等启动器重新画完一帧才显示（+126 ms）：说明窗口的绘制状态被重置过，原因还没查清（Nothing 的 `shouldSkipResetDrawState` 本来会替启动器跳过这个重置）。
