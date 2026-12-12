@@ -107,6 +107,7 @@ internal object LauncherTrace {
         }
         if ('d' in flags) installDepth(ctx)
         if ('b' in flags) installSurfaceWrites(ctx)
+        if ('g' in flags) installGenieWrites(ctx)
         if ('L' in flags) runCatching { LatencyProbe.install(ctx) }.onFailure { ctx.logError("TRACE latency probe", it) }
         if ('e' in flags) installEvents(ctx)
         if ('c' in flags) installCounters(ctx)
@@ -246,6 +247,34 @@ internal object LauncherTrace {
                 chain.proceed()
             }
         }.onFailure { ctx.logError("TRACE surface writes", it) }
+    }
+
+    /** Flag `g`: every stretch (genie), matrix and crop the launcher puts on a task / leash / icon layer. */
+    private fun installGenieWrites(ctx: HookContext) {
+        runCatching {
+            val t = android.view.SurfaceControl.Transaction::class.java
+            val sc = android.view.SurfaceControl::class.java
+            val f = Float::class.javaPrimitiveType
+            fun name(o: Any?): String? = o?.toString()?.substringAfter("Surface(name=")?.substringBefore(")/@")
+                ?.takeIf { "Task=" in it || "leash" in it || "icon layer" in it }?.take(40)
+            val stretch = t.getDeclaredMethod("setStretchEffect", sc, *Array(10) { f })
+            ctx.module.hook(stretch).intercept { chain ->
+                name(chain.getArg(0))?.let { n ->
+                    val a = chain.args
+                    val kind = if (a[3] == 0f && a[5] == 1f && a[6] == 1f) "clear" else if ((a[5] as Float) < 0f) "genie" else "stretch"
+                    log { "GW $kind $n maxX ${a[5]} rect ${a[7]} ${a[8]} ${a[9]} ${a[10]} t@${System.identityHashCode(chain.thisObject)}" }
+                }
+                chain.proceed()
+            }
+            ctx.module.hook(t.getMethod("setMatrix", sc, f, f, f, f)).intercept { chain ->
+                name(chain.getArg(0))?.let { n -> log { "GW matrix $n ${chain.getArg(1)} ${chain.getArg(4)} t@${System.identityHashCode(chain.thisObject)}" } }
+                chain.proceed()
+            }
+            ctx.module.hook(t.getMethod("setWindowCrop", sc, android.graphics.Rect::class.java)).intercept { chain ->
+                name(chain.getArg(0))?.let { n -> log { "GW crop $n ${chain.getArg(1)} t@${System.identityHashCode(chain.thisObject)}" } }
+                chain.proceed()
+            }
+        }.onFailure { ctx.logError("TRACE genie writes", it) }
     }
 
     private fun installDepth(ctx: HookContext) {
