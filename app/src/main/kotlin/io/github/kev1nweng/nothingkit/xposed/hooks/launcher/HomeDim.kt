@@ -126,41 +126,121 @@ internal object HomeDim {
                 lastNull = where == null
                 if (LauncherTrace.on) LauncherTrace.write("D dim parent ${where?.second} alpha=${"%.2f".format(alpha)} layer=${layer?.isValid}")
             }
-            // Called every frame the director drives: a transaction is applied only when something
-            // changed (each `apply` is a synchronous binder call to SurfaceFlinger, ≈0.2 ms of the
-            // main thread; an unchanged dim, mostly 0, sent an empty one every frame).
-            val t = SurfaceControl.Transaction()
-            var dirty = false
+            val l: SurfaceControl
             if (where == null) {
-                layer?.let { if (it.isValid && shown != 0f) { t.setVisibility(it, false); dirty = true } }
+                l = layer?.takeIf { it.isValid } ?: return@runCatching
+                if (shown == 0f) return@runCatching
                 shown = 0f
             } else {
-                val had = layer?.isValid == true
-                val l = ensure(where.first, t)
-                if (!had) dirty = true
-                if (parent !== where.first || z != where.second || !l.isValid) {
-                    t.reparent(l, where.first)
-                    parent = where.first
-                    dirty = true
-                }
-                if (z != where.second) {
-                    t.setLayer(l, where.second)
-                    z = where.second
-                    dirty = true
-                }
-                if (alpha != shown || dirty) {
-                    t.setAlpha(l, alpha)
-                    if (shown <= 0f) t.setVisibility(l, true)
-                    dirty = true
-                }
+                l = ensure(where.first)
+                if (parent !== where.first) parent = where.first
+                if (z != where.second) z = where.second
+                // Called every frame the director drives: a transaction only when something changed.
+                if (alpha == shown && parent === sentParent && z == sentZ) return@runCatching
                 shown = alpha
             }
-            if (dirty) t.apply()
-            t.close()
+            commit(state(l))
         }.onFailure {
             failed = true
             LauncherTrace.write("D dim failed: $it")
         }
+    }
+
+    // The parent and z the last transaction put the dim at.
+    private var sentParent: SurfaceControl? = null
+    private var sentZ = Int.MIN_VALUE
+
+    /**
+     * The dim's whole state in one transaction, so any one of them can be dropped for a newer one
+     * ([commit]). No move onto a blur layer whose own placement isn't committed ([joinNewBlur]
+     * moves it there in that blur's transaction): on its own it would hang the dim at the
+     * display's root for a frame.
+     */
+    private fun state(l: SurfaceControl): SurfaceControl.Transaction {
+        val t = SurfaceControl.Transaction()
+        if (shown <= 0f) {
+            t.setVisibility(l, false)
+        } else {
+            val p = parent
+            if (p != null && p.isValid && !(pendingBlur != null && p === pendingBlur)) t.reparent(l, p)
+            t.setLayer(l, z)
+            t.setAlpha(l, shown)
+            t.setVisibility(l, true)
+        }
+        sentParent = parent
+        sentZ = z
+        return t
+    }
+
+    /**
+     * Sends [t] with the launcher's next frame: merged into that frame's own transaction, as the
+     * depth controller sends the blur (`SurfaceTransactionApplier`), so the dim lands in the same
+     * commit as the blur and the home screen it darkens, with no transaction of its own (each
+     * `apply` is a synchronous binder call to SurfaceFlinger, ≈0.2 ms of the main thread per frame
+     * of a flight). The launcher draws every frame of a flight anyway; the decor is invalidated in
+     * case it would not. A launcher that doesn't draw (stopped, hidden, detached) gets it applied
+     * now; a frame's transaction still in flight then is dropped when it runs (each carries the
+     * whole state), and the state is sent again two frames later in case one had already merged.
+     */
+    private fun commit(t: SurfaceControl.Transaction) {
+        val my = ++seq
+        latest = my
+        val target = runCatching { frameTarget() }.onFailure { if (LauncherTrace.on) LauncherTrace.write("D dim frameTarget failed: $it") }.getOrNull()
+        if (target == null && LauncherTrace.on) LauncherTrace.write("D dim direct: ${whyNoTarget()}")
+        if (target == null) {
+            t.apply()
+            t.close()
+            if (inFlight > 0) mainHandler.postDelayed({ if (latest == my) layer?.takeIf { it.isValid }?.let { l -> state(l).use { it.apply() } } }, 34)
+            return
+        }
+        val (vri, decor) = target
+        inFlight++
+        val callback = java.lang.reflect.Proxy.newProxyInstance(frameCallbackClass.classLoader, arrayOf(frameCallbackClass)) { proxy, m, args ->
+            when (m.name) {
+                "onFrameDraw" -> {
+                    val frame = args!!.last() as Long
+                    if (latest == my) mergeWithNext.invoke(vri, t, frame) else t.close()
+                    mainHandler.post { inFlight-- }
+                    null
+                }
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.get(0)
+                "toString" -> "NothingKit home dim frame"
+                else -> null
+            }
+        }
+        registerRtFrame.invoke(vri, callback)
+        decor.invalidate()
+    }
+
+    private var seq = 0
+    @Volatile private var latest = 0
+    private var inFlight = 0
+
+    private val vriClass by lazy { Class.forName("android.view.ViewRootImpl") }
+    private val frameCallbackClass by lazy { Class.forName("android.graphics.HardwareRenderer\$FrameDrawingCallback") }
+    private val getViewRoot by lazy { android.view.View::class.java.getDeclaredMethod("getViewRootImpl").apply { isAccessible = true } }
+    private val registerRtFrame by lazy { vriClass.getDeclaredMethod("registerRtFrameCallback", frameCallbackClass).apply { isAccessible = true } }
+    private val mergeWithNext by lazy { vriClass.getDeclaredMethod("mergeWithNextTransaction", SurfaceControl.Transaction::class.java, Long::class.javaPrimitiveType).apply { isAccessible = true } }
+    private val vriStopped by lazy { vriClass.getDeclaredField("mStopped").apply { isAccessible = true } }
+    private val vriAdded by lazy { vriClass.getDeclaredField("mAdded").apply { isAccessible = true } }
+
+    private fun whyNoTarget(): String = runCatching {
+        val activity = LauncherBlurGate.launcher() ?: return "no launcher"
+        if (activity !is android.app.Activity) return "not an activity: ${activity.javaClass.name}"
+        val decor = activity.window?.peekDecorView() ?: return "no decor"
+        val vri = getViewRoot.invoke(decor)
+        "attached=${decor.isAttachedToWindow} vis=${decor.visibility} hw=${decor.isHardwareAccelerated} vri=${vri != null} stopped=${vri?.let { vriStopped.getBoolean(it) }} added=${vri?.let { vriAdded.getBoolean(it) }}"
+    }.getOrElse { "error $it" }
+
+    /** The launcher's view root and decor while it draws frames, else null. */
+    private fun frameTarget(): Pair<Any, android.view.View>? {
+        val activity = LauncherBlurGate.launcher() as? android.app.Activity ?: return null
+        val decor = activity.window?.peekDecorView() ?: return null
+        if (!decor.isAttachedToWindow || decor.visibility != android.view.View.VISIBLE || !decor.isHardwareAccelerated) return null
+        val vri = getViewRoot.invoke(decor) ?: return null
+        if (vriStopped.getBoolean(vri) || !vriAdded.getBoolean(vri)) return null
+        return vri to decor
     }
 
     /** A blur layer made by `setupBlurSurface` whose move under the launcher window isn't committed yet. */
@@ -190,13 +270,17 @@ internal object HomeDim {
         t.setLayer(l, 1)
         parent = blur
         z = 1
+        sentParent = blur
+        sentZ = 1
         LauncherTrace.write("D dim joins a new blur layer in its own transaction")
     }
 
     private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
-    private fun ensure(parent: SurfaceControl, t: SurfaceControl.Transaction): SurfaceControl {
+    /** The dim layer, made (hidden, with its buffer) in a transaction applied at once. */
+    private fun ensure(parent: SurfaceControl): SurfaceControl {
         layer?.let { if (it.isValid) return it }
+        val t = SurfaceControl.Transaction()
         val l = SurfaceControl.Builder().setName("NothingKit home dim").setParent(parent).setHidden(true).build()
         // A full-screen black: a 1×1 buffer scaled up (no hidden color-layer API needed).
         val bmp = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLACK) }
@@ -205,8 +289,13 @@ internal object HomeDim {
         t.setBuffer(l, hw.hardwareBuffer)
         t.setScale(l, 10000f, 10000f)
         t.setOpaque(l, false)
+        t.apply()
+        t.close()
         this.parent = parent
         z = 0
+        sentParent = parent
+        sentZ = 0
+        shown = -1f
         layer = l
         return l
     }
