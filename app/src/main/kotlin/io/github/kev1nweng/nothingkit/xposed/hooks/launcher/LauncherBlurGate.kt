@@ -128,6 +128,14 @@ internal object LauncherBlurGate {
 
     private var applyNow: java.lang.reflect.Method? = null
 
+    /**
+     * The blur clears on a clock (the icons' crossfade) rather than the depth: it moves only when
+     * the radius is mapped again, and a depth that settled first (the swipe home's spring, a
+     * landing) left it a few px short of 0 for good. [DirectorDrive] re-applies while this holds.
+     */
+    @Volatile var timedClear = false
+        private set
+
     /** Re-applies the depth and blur now (the director's radius moved without a depth change). */
     fun reapply() {
         val c = lastDepthController?.get() ?: return
@@ -366,10 +374,12 @@ internal object LauncherBlurGate {
                 fallFrom = lastDepth
             }
             lastDepth = depth
+            timedClear = false
             if (falling && depthTweened && iconsHiddenAtRelease && !applyingFromOverview) {
                 if (depth <= 1e-3f) return@intercept DirectorDrive.blurFor(0f)
                 val t = ((android.os.SystemClock.uptimeMillis() - fallStart).toFloat() /
                     (LauncherAnimExpoHook.CROSSFADE_PART * LauncherAnimExpoHook.DURATION_MS)).coerceIn(0f, 1f)
+                timedClear = t < 1f
                 return@intercept DirectorDrive.blurFor((fallFrom / FULL_BLUR_DEPTH).coerceIn(0f, 1f) * (1f - t * t * (3f - 2f * t)))
             }
             // Overview → home is a short linear tween, not the spring's long tail: clear over all of it.

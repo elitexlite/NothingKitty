@@ -249,6 +249,18 @@ internal object DirectorShadow {
             return Event.NO_TASK
         }
 
+        /** The first app target's task (not home), whatever its mode. */
+        fun appTask(targets: Any?): Int {
+            val array = targets as? Array<*> ?: return Event.NO_TASK
+            for (t in array) {
+                if (t == null) continue
+                val id = targetTask.getInt(t)
+                val home = runCatching { targetInfo.get(t)?.let { infoType.getInt(it) } == ACTIVITY_TYPE_HOME }.getOrDefault(false)
+                if (id != Event.NO_TASK && !home) return id
+            }
+            return Event.NO_TASK
+        }
+
         group("launch") {
             after(ctx.findClass("com.android.launcher3.QuickstepTransitionManager"), "getActivityLaunchOptions") { c ->
                 emit(Ev.LAUNCH_REQUESTED, arg = System.identityHashCode(c.args[0]) and 0x7fffffff)
@@ -288,7 +300,11 @@ internal object DirectorShadow {
         group("recents launch") {
             // A card other than the live one: the host's own animation, ours only to know about.
             after(ctx.findClass("com.android.quickstep.TaskViewUtils"), "composeRecentsLaunchAnimator") { c ->
-                emit(Ev.LAUNCH_STARTED, taskWithMode(c.args[2], MODE_OPENING), flag = false)
+                // The live tile's app (the one just swiped up from) is already visible: not an
+                // opening target. Unnamed, its record outlived the swipe that took the app home
+                // (Away for good: the home screen stayed blurred and dimmed at rest).
+                val task = taskWithMode(c.args[2], MODE_OPENING).takeIf { it != Event.NO_TASK } ?: appTask(c.args[2])
+                emit(Ev.LAUNCH_STARTED, task, flag = false)
             }
         }
         group("swipe home") {

@@ -455,6 +455,7 @@ internal object DirectorDrive {
             }
         } else {
             blurValid = false
+            if (LauncherBlurGate.timedClear) LauncherBlurGate.reapply()
         }
         tip = home.tip.value(t).toFloat()
         val sw = root?.width?.toFloat() ?: 0f
@@ -495,7 +496,11 @@ internal object DirectorDrive {
         // The layer is handed back at rest only from a frame: kept while the host settles home.
         val layerSettling = HomeLayer.showing() && (d == HomeDemand.HOME || d == HomeDemand.PASS_THROUGH)
         val active = DragFollow.busy || HomeLayer.busy() || layerSettling || dimBusy || modeWaits || home.blurBusy || home.scaleBusy || home.ownsScale != scaleHeld || home.ownsAlpha || home.riseBusy || tip > 0f || tipWanted || heldAttach != null || heldLiveTile != null ||
-            home.director.gesture != Gesture.NONE
+            home.director.gesture != Gesture.NONE ||
+            // An open record is ended by its events or, failing them, by the core's watchdog (5 s),
+            // which only fires from a frame: idle, a record no event names kept the home screen
+            // Away (blurred and dimmed at rest) until the next gesture.
+            home.director.recordCount > 0 || LauncherBlurGate.timedClear
         if (active) wake() else LauncherTrace.write("M idle after $frames frames layer=${HomeLayer.showing()} want=$layerWant d=${home.director.demand} blur=${LauncherBlurGate.blurFraction()} scale=${workspace?.let { HomeScalePresenter.shown(it) }}/${hotseat?.let { HomeScalePresenter.shown(it) }}")
         frames = if (active) frames + 1 else 0
     }
