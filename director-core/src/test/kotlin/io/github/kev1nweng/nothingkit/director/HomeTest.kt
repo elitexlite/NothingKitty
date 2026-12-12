@@ -107,6 +107,36 @@ class HomeTest {
     }
 
     @Test
+    fun aQuickSwitchFlipAtTheStartLetsNoCardsIn() {
+        underApp()
+        input.iconsOnLayer = true
+        send(Ev.APP_SWIPE_START, task = 1)
+        frames(16)
+        val peeking = h.alpha.value(t)
+        assertTrue(peeking > 0.0)
+        send(Ev.RECENTS_ATTACHED, flag = true)
+        send(Ev.LIKELY_NEW_TASK, flag = true)
+        cardsWanted = true
+        assertFalse("a flip must hold before the cards come", h.cardsMayEnter)
+        frames(10)
+        assertFalse(h.cardsMayEnter)
+        assertTrue("the icons keep peeking in", h.alpha.value(t) >= peeking)
+        send(Ev.RECENTS_ATTACHED, flag = false)
+        send(Ev.LIKELY_NEW_TASK, flag = false)
+        assertEquals("no card came in", 0.0, input.cardsVisible, 0.0)
+        cardsWanted = false
+        frames(100)
+        assertTrue(h.alpha.value(t) > peeking)
+        // A real sideways swipe: held, the neighbour comes in and the icons go at once.
+        cardsWanted = true
+        send(Ev.RECENTS_ATTACHED, flag = true)
+        send(Ev.LIKELY_NEW_TASK, flag = true)
+        frames(60)
+        assertTrue(h.cardsMayEnter)
+        assertEquals(0.0, h.alpha.value(t), 0.0)
+    }
+
+    @Test
     fun iconsOnTheirLayerLetTheCardsInAtOnce() {
         underApp()
         input.iconsOnLayer = true

@@ -184,7 +184,10 @@ internal object DirectorShadow {
                 main.post { runCatching { director.swipe.recentsCanceled(time) } }
             }
             before(handler, "cleanUpOnFailedRecentsAnimation") { emit(Ev.RECENTS_ANIM_FAILED) }
-            after(handler, "setIsLikelyToStartNewTask", params = 2) { c ->
+            // Before: the host attaches the cards inside it (`maybeUpdateRecentsAttachedState`), and
+            // the card gate must already know the verdict (told after, a 5–40 ms flip as a finger
+            // starts off the level let the cards in for a frame: a full-screen sheet).
+            before(handler, "setIsLikelyToStartNewTask", params = 2) { c ->
                 val v = c.args[0] as Boolean
                 if (v != likelyNewTask) {
                     likelyNewTask = v

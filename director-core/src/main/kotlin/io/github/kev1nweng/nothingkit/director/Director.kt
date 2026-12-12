@@ -47,6 +47,10 @@ class Director(val journal: Journal? = null) {
     private var tipShown = false
     private var recentsAttached = false
     private var likelyNewTask = false
+
+    /** When the host last turned "likely a new task" on ([SwipeLink.NEVER] while it is off). */
+    var likelyNewTaskSince = SwipeLink.NEVER
+        private set
     private var canWindow = false
     private var lastGestureEvent = 0L
 
@@ -236,6 +240,7 @@ class Director(val journal: Journal? = null) {
                 tipShown = false
                 recentsAttached = false
                 likelyNewTask = false
+                likelyNewTaskSince = SwipeLink.NEVER
                 canWindow = e.arg != 0
             }
             GestureAction.BEGIN_HOME -> gesture = Gesture.HOME_SWIPE
@@ -247,7 +252,11 @@ class Director(val journal: Journal? = null) {
                 Ev.PAUSE_CHANGED -> paused = e.flag
                 Ev.TIP_STATE -> tipShown = e.flag
                 Ev.RECENTS_ATTACHED -> recentsAttached = e.flag
-                else -> likelyNewTask = e.flag
+                else -> {
+                    if (e.flag && !likelyNewTask) likelyNewTaskSince = e.time
+                    if (!e.flag) likelyNewTaskSince = SwipeLink.NEVER
+                    likelyNewTask = e.flag
+                }
             }
             GestureAction.LIFT -> gesture = Gesture.APP_LIFTED
             GestureAction.TARGET -> gesture = when (END_TARGETS[e.arg]) {

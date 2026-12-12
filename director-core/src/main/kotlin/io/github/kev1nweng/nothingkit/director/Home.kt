@@ -138,7 +138,11 @@ class Home(val director: Director, val journal: Journal? = null) {
         get() {
             // Synchronous with the event that takes the content (before its first frame).
             val d = director.demand
-            if (layerIcons) return true
+            // On the layer the icons need no fade first, but a quick switch must have held: the host
+            // turns "likely a new task" (and its attach) on for 5–40 ms as a finger starts off the
+            // level, and the cards it let in for that frame showed as a full-screen sheet under the
+            // window.
+            if (layerIcons) return director.verdict != Verdict.QUICK_SWITCH || quickSwitchHeld() || d != HomeDemand.SWITCHER
             // Released to overview while we still show the icons: the cards wait for their fade too.
             // A quick switch's neighbour slides in under the finger from its first move.
             return !ownsAlpha || content == Content.CARDS || quickSwitch(d) ||
@@ -297,8 +301,21 @@ class Home(val director: Director, val journal: Journal? = null) {
      * sliding away (an empty stretch beside it, then the neighbour popping in).
      */
     private fun quickSwitch(d: HomeDemand) = d == HomeDemand.SWITCHER &&
-        (director.gesture == Gesture.RELEASED_TASK ||
-            director.gesture == Gesture.APP_SWIPE && director.verdict == Verdict.QUICK_SWITCH)
+        (director.gesture == Gesture.RELEASED_TASK || director.gesture == Gesture.APP_SWIPE && quickSwitchHeld())
+
+    /**
+     * The host's "likely a new task" has held [QUICK_SWITCH_HOLD_NANOS] (at the last frame). It is
+     * a 15° test on the displacement from the down point with no hysteresis, so a finger starting
+     * off the level turns it on for 5–40 ms (76 such flips measured, none longer); acted on at once,
+     * each hid the icons and let the cards in for a frame.
+     */
+    private fun quickSwitchHeld(): Boolean {
+        val since = director.likelyNewTaskSince
+        return director.verdict == Verdict.QUICK_SWITCH && since != NEVER && lastRealNanos != NEVER &&
+            lastRealNanos - since >= QUICK_SWITCH_HOLD_NANOS
+    }
+
+    private var lastRealNanos = NEVER
 
     /** Demands whose radius is full and ours (§2.4a). */
     private fun blursFull(d: HomeDemand) =
@@ -307,6 +324,7 @@ class Home(val director: Director, val journal: Journal? = null) {
     /** One frame at [realNanos]; returns its motion time. Channels are read with [alpha] / [tip] at it. */
     fun frame(realNanos: Long, frameIntervalNanos: Long, input: FrameInput): Long {
         val t = clock.frame(realNanos, frameIntervalNanos)
+        lastRealNanos = realNanos
         journal?.frame(t, realNanos, frameIntervalNanos)
         layerIcons = input.iconsOnLayer
         alpha.instant = clock.animationsOff
@@ -329,7 +347,7 @@ class Home(val director: Director, val journal: Journal? = null) {
         // A switcher verdict under the finger acts once it has held (current feel, until the
         // verdict inputs get their own hysteresis, plan §4); a quick switch, a release and back
         // home act at once.
-        val actsNow = director.gesture != Gesture.APP_SWIPE || director.verdict == Verdict.QUICK_SWITCH ||
+        val actsNow = director.gesture != Gesture.APP_SWIPE || quickSwitchHeld() ||
             switcherSince != NEVER && realNanos - switcherSince >= SWITCHER_SETTLE_NANOS
         heading = when {
             !ownsAlpha -> null
@@ -677,6 +695,9 @@ class Home(val director: Director, val journal: Journal? = null) {
 
         /** `HomePeek`'s AWAY_SETTLE_MS: a switcher verdict acts once it has held this long. */
         const val SWITCHER_SETTLE_NANOS = 150_000_000L
+
+        /** A quick-switch verdict acts once it has held this long ([quickSwitchHeld]). */
+        const val QUICK_SWITCH_HOLD_NANOS = 50_000_000L
 
         /** Ours past the gesture and the host still disagrees: handed back anyway (plan §6.2's deadline is 2s). */
         const val HANDBACK_MAX_NANOS = 1_000_000_000L
