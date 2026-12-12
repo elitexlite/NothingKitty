@@ -71,6 +71,20 @@ internal object HomeLayer {
     private var lastPy = Float.NaN
     private var sentShown = false
 
+    /**
+     * At rest the layer is hidden but kept a full-screen buffer or two (≈21 MB of the launcher's
+     * graphics memory, 14 MB each on SurfaceFlinger). After [RELEASE_AT_REST_MS] down, the whole
+     * host is released; a hand-in makes it anew, and waits for its first redraw to be committed
+     * as for any hand-in (the window draws the icons meanwhile).
+     */
+    private const val RELEASE_AT_REST_MS = 10_000L
+    private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private var releasePosted = false
+    private var obtainPosted = false
+    private val releaseAtRest = Runnable {
+        releasePosted = false
+        if (on && !wanted && !shown && host != null) dropHost("released at rest")
+    }
 
     fun install(ctx: HookContext) {
         this.ctx = ctx
@@ -164,6 +178,16 @@ internal object HomeLayer {
         runCatching {
             adopt(launcherDecor, ws, hs)
             wanted = want && decor != null
+            if (wanted) {
+                if (releasePosted) {
+                    main.removeCallbacks(releaseAtRest)
+                    releasePosted = false
+                }
+            } else if (!shown && host != null) {
+                main.removeCallbacks(releaseAtRest)
+                main.postDelayed(releaseAtRest, RELEASE_AT_REST_MS)
+                releasePosted = true
+            }
             if (wanted && !shown) setFrost(1) else if (!wanted && !shown) setFrost(0)
             if (wanted != shown) decor?.invalidate()
         }.onFailure { fail(it) }
@@ -211,6 +235,19 @@ internal object HomeLayer {
     private fun beforeDraw() {
         val d = decor ?: return
         if (wanted && !shown) {
+            if (host == null) {
+                // Made after this frame (≈4 ms on the main thread, in a launch's first frame
+                // otherwise); the hand-in waits for its first redraw regardless.
+                if (!obtainPosted) {
+                    obtainPosted = true
+                    main.post {
+                        obtainPosted = false
+                        val now = decor
+                        if (on && wanted && host == null && now != null) runCatching { if (obtain(now)) now.invalidate() }.onFailure { fail(it) }
+                    }
+                }
+                return
+            }
             if (!obtain(d)) return
             if (drawnGen == 0 || stale) {
                 stale = false
@@ -245,7 +282,8 @@ internal object HomeLayer {
     /** During the launcher's draw: content redraw if the icons changed, the layer's state with this frame. */
     private fun duringDraw() {
         val d = decor ?: return
-        if (host == null && !obtain(d)) return
+        // Released at rest: made again only for a hand-in (posted from pre-draw).
+        if (host == null) return
         val ws = workspace ?: return
         val dirty = contentDirty() || drawnGen == 0
         // Hidden at rest: the window draws the icons, and nothing is shown from the layer until
@@ -408,18 +446,7 @@ internal object HomeLayer {
         val w = d.width
         val h = d.height
         if (w <= 0 || h <= 0 || !d.isAttachedToWindow) return false
-        val current = host
-        if (current != null && (token !== d.windowToken || surface?.isValid != true)) {
-            ctx.log("Home layer: layer dropped")
-            runCatching { current.release() }
-            host = null
-            surface = null
-            proxy = null
-            placedBase = null
-            placedCarrier = null
-            drawnGen = 0
-            committedGen = -1
-        }
+        if (host != null && (token !== d.windowToken || surface?.isValid != true)) dropHost("dropped")
         host?.let {
             if (width != w || height != h) {
                 it.relayout(w, h)
@@ -430,6 +457,7 @@ internal object HomeLayer {
         }
         val context = d.context
         val display = context.display ?: return false
+        val t0 = android.os.SystemClock.uptimeNanos()
         val newHost = SurfaceControlViewHost(context, display, d.windowToken)
         val newProxy = Proxy(context)
         val lp = WindowManager.LayoutParams(
@@ -467,8 +495,30 @@ internal object HomeLayer {
         token = d.windowToken
         width = w
         height = h
-        ctx.log("Home layer: created ${w}x$h")
+        val ms = (android.os.SystemClock.uptimeNanos() - t0) / 1e6
+        ctx.log("Home layer: created ${w}x$h in ${"%.1f".format(ms)} ms")
+        LauncherTrace.write("H layer created ${"%.1f".format(ms)}ms")
         return true
+    }
+
+    private fun dropHost(why: String) {
+        val current = host ?: return
+        ctx.log("Home layer: layer $why")
+        LauncherTrace.write("H layer $why")
+        surface?.takeIf { it.isValid }?.let { sc -> runCatching { SurfaceControl.Transaction().use { it.reparent(sc, null).apply() } } }
+        runCatching { current.release() }
+        host = null
+        surface = null
+        proxy = null
+        placedBase = null
+        placedCarrier = null
+        drawnGen = 0
+        committedGen = -1
+        sentShown = false
+        lastScale = Float.NaN
+        lastAlpha = Float.NaN
+        lastPx = Float.NaN
+        lastPy = Float.NaN
     }
 
     private class Proxy(context: android.content.Context) : View(context) {
