@@ -120,8 +120,9 @@ internal object HomeLayer {
 
     /**
      * While the layer shows the icons, Lucent's frosted cards in them blur through regions the
-     * layer sets itself on [regionSurface] (a sibling right under its content, given the layer's
-     * scale, position and alpha, so they blur what is under the layer, as the window's did), placed from each card's own RenderNode
+     * layer sets itself on [regionSurface] (a sibling right under its content with the layer's
+     * alpha, the layer's scale baked into the rects: SurfaceFlinger does not transform a layer's
+     * regions by its scale; they blur what is under the layer, as the window's did), placed from each card's own RenderNode
      * matrix and its views' layout up to the drawn child ([placeRegions]); the window's
      * `BackgroundBlurDrawable` is not drawn meanwhile. A `BackgroundBlurDrawable` of the layer's
      * view root instead was placed by whichever tree last drew the card's node (the window also
@@ -373,7 +374,7 @@ internal object HomeLayer {
         val a = followAlpha(if (shown) 1f - 0.4f * DirectorDrive.cardsShown() else 1f, shown)
         if (alphaShown != alphaGoal) d.postInvalidateOnAnimation()
         val surfacesChanged = surfacesChanged()
-        var regions = placeRegions(d.width)
+        var regions = placeRegions(d.width, s, px, py)
         if (regions.isEmpty() && sentRegions.isNotEmpty() && !shown) {
             val now = android.os.SystemClock.uptimeMillis()
             if (regionHoldSince < 0 && sentShown && lastScale == 1f && lastAlpha == 1f && s == 1f) {
@@ -408,8 +409,6 @@ internal object HomeLayer {
         t.setAlpha(sc, a)
         t.setVisibility(sc, shown)
         regionSurface?.takeIf { it.isValid }?.let { rs ->
-            t.setScale(rs, s, s)
-            t.setPosition(rs, px - s * px, py - s * py)
             t.setAlpha(rs, a)
         }
         if (regionsChanged) {
@@ -436,7 +435,7 @@ internal object HomeLayer {
      * the parent's scroll) to the child the layer draws at its own place (whose own alpha and
      * transform the layer skips, as it does for the content). Empty while hidden.
      */
-    private fun placeRegions(width: Int): Array<FloatArray> {
+    private fun placeRegions(width: Int, scale: Float, pivotX: Float, pivotY: Float): Array<FloatArray> {
         if (!shown || frost != 2) return emptyArray()
         drawnAt.clear()
         forEachDrawn(width) { v, x, y -> drawnAt[v] = (java.lang.Float.floatToRawIntBits(x).toLong() shl 32) or (java.lang.Float.floatToRawIntBits(y).toLong() and 0xffffffffL) }
@@ -459,6 +458,10 @@ internal object HomeLayer {
             }
             if (alpha <= 0f || radius <= 0) return@forEachCard
             m.postTranslate(java.lang.Float.intBitsToFloat((at!! ushr 32).toInt()), java.lang.Float.intBitsToFloat(at.toInt()))
+            // The layer's own scale about its pivot: SurfaceFlinger places a layer's blur
+            // regions in its parent's space without the layer's transform (given the layer's
+            // scale, they stayed at full size while the icons shrank under a held swipe).
+            m.postScale(scale, scale, pivotX, pivotY)
             regionRect.set(bounds)
             m.mapRect(regionRect)
             val c = m.mapRadius(corner)
