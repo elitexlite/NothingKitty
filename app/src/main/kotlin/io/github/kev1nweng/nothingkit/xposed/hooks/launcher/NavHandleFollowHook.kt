@@ -135,6 +135,28 @@ object NavHandleFollowHook : Hook {
             if (size > 0 && runCatching { grows(chain.thisObject) }.getOrDefault(false)) size + extra else size
         }
 
+        // Over a fullscreen app the shown bar gets BarTransitions' semi-transparent background
+        // (`TaskbarTransitions`: a `BarBackgroundDrawable` on the nav buttons' frame, filled with
+        // `drawPaint`, which no view bound clips: the frame's parents don't clip children, the
+        // window did). In the taller window it filled all of it, a dark band 88dp high: clipped to
+        // the drawable's own bounds (in the stock window the same thing).
+        runCatching {
+            val drawable = ctx.findClass("com.android.systemui.shared.statusbar.phone.BarTransitions\$BarBackgroundDrawable")
+            ctx.module.hook(drawable.getMethod("draw", android.graphics.Canvas::class.java)).intercept { chain ->
+                val d = chain.thisObject as android.graphics.drawable.Drawable
+                val b = d.bounds
+                if (b.isEmpty) return@intercept chain.proceed()
+                val canvas = chain.getArg(0) as android.graphics.Canvas
+                val save = canvas.save()
+                try {
+                    canvas.clipRect(b)
+                    chain.proceed()
+                } finally {
+                    canvas.restoreToCount(save)
+                }
+            }
+        }.onFailure { ctx.logError("Nav handle follow: bar background not clipped (a tall band over fullscreen apps)", it) }
+
         val insets = ctx.findClass("com.android.launcher3.taskbar.TaskbarInsetsController")
         val insetsContext = insets.getDeclaredField("context").apply { isAccessible = true }
         val insetsInfo = ctx.findClass("android.view.ViewTreeObserver\$InternalInsetsInfo")
