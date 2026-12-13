@@ -304,7 +304,11 @@ object QqsBrightnessHook : Hook {
 
         fun drawMark(name: String, qs: Boolean): Any =
             drawWithContent.invoke(null, modifierCompanion, lambda(cl, function1, name) { a ->
-                if (inNewestState(if (qs) qsScene else shadeScene)) {
+                // Landscape has no QS scene: its slider is the split shade's (the Shade scene's
+                // left column), which got the QS mark and was never drawn once the shade settled.
+                val landscape = qs && io.github.kev1nweng.nothingkit.xposed.util.HostResources.resources()
+                    ?.configuration?.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                if (inNewestState(if (qs && !landscape) qsScene else shadeScene)) {
                     qsSliderDrawn = qs
                     drawContent.invoke(a!![0])
                 }
