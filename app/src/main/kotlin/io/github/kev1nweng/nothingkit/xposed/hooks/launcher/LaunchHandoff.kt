@@ -193,6 +193,10 @@ internal object LaunchHandoff {
         ctx.module.hook(tx.getMethod("setWindowCrop", SurfaceControl::class.java, Rect::class.java)).intercept { chain ->
             val sc = chain.getArg(0) as? SurfaceControl
             val crop = chain.getArg(1) as? Rect
+            if (sc != null && crop != null && !crop.isEmpty) {
+                val h = synchronized(lock) { history[sc]?.takeIf { it.hasMatrix }?.let { floatArrayOf(it.ty, it.s) } }
+                if (h != null) runCatching { StatusBarCover.onLayer(sc, h[0], h[1], crop) }
+            }
             if (sc != null && crop != null && !crop.isEmpty) synchronized(lock) {
                 val h = history[sc]
                 if (h != null && h.hasMatrix) {

@@ -511,6 +511,7 @@ internal object DirectorDrive {
             // which only fires from a frame: idle, a record no event names kept the home screen
             // Away (blurred and dimmed at rest) until the next gesture.
             home.director.recordCount > 0 || LauncherBlurGate.timedClear
+        if (!active) runCatching { StatusBarCover.rest() }
         if (active) wake() else LauncherTrace.write("M idle after $frames frames layer=${HomeLayer.showing()} want=$layerWant d=${home.director.demand} blur=${LauncherBlurGate.blurFraction()} scale=${workspace?.let { HomeScalePresenter.shown(it) }}/${hotseat?.let { HomeScalePresenter.shown(it) }}")
         frames = if (active) frames + 1 else 0
     }
