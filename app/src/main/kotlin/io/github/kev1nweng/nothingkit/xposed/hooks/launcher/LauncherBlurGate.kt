@@ -399,7 +399,7 @@ internal object LauncherBlurGate {
      */
     fun toRadius(perceived: Float, maxPx: Int): Float {
         if (perceived <= 0f) return 0f
-        if (perceived >= 1f || maxPx <= 0) return perceived.coerceAtMost(1f)
+        if (!PERCEPTUAL_RADIUS || perceived >= 1f || maxPx <= 0) return perceived.coerceAtMost(1f)
         val k = maxPx / intrinsicRadius()
         return (kotlin.math.sqrt(Math.pow(1.0 + k * k, perceived.toDouble()) - 1.0) / k).toFloat()
     }
@@ -407,11 +407,16 @@ internal object LauncherBlurGate {
     /** The inverse of [toRadius]: a radius fraction as seen. */
     fun toPerceived(radius: Float, maxPx: Int): Float {
         if (radius <= 0f) return 0f
-        if (radius >= 1f || maxPx <= 0) return radius.coerceAtMost(1f)
+        if (!PERCEPTUAL_RADIUS || radius >= 1f || maxPx <= 0) return radius.coerceAtMost(1f)
         val k = maxPx / intrinsicRadius()
         return (Math.log1p((k * radius) * (k * radius).toDouble()) / Math.log1p(k * k)).toFloat()
     }
 
+    /**
+     * Off: blur fractions are radius fractions (linear in the radius), as before the Weber
+     * mapping; on the phone the mapped curve read as too little blur through most of a fade.
+     */
+    private const val PERCEPTUAL_RADIUS = false
     private const val INTRINSIC_BLUR_ARCMIN = 1.0
     private const val VIEW_MM = 330.0
     /** SF blur radius → equivalent Gaussian σ in px: RackDefocus's disc radius (× 48 / 102), halved. */
