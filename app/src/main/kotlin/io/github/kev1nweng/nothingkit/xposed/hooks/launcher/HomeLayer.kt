@@ -114,6 +114,17 @@ internal object HomeLayer {
                 chain.proceed()
             }
         }.onFailure { ctx.logError("Home layer: no region dispatch hook (hand-backs hold the layer's regions 100 ms)", it) }
+        // A widget a close lands on is drawn by the window (a ghost in `FloatingWidgetView`) until
+        // the flight's end removes the ghost and shows the widget again, which the layer draws:
+        // the window's frame without the ghost reached the screen a frame before the layer's with
+        // the widget (one frame with no widget at all): the two frames go as one ([syncGhostRemoval]).
+        runCatching {
+            val removeGhost = Class.forName("android.view.GhostView").getMethod("removeGhost", View::class.java)
+            ctx.module.hook(removeGhost).intercept { chain ->
+                val v = chain.getArg(0) as? View
+                if (v != null && shown && underHome(v)) syncGhostRemoval(v) { chain.proceed() } else chain.proceed()
+            }
+        }.onFailure { ctx.logError("Home layer: ghost removal not watched (a widget flown home is gone for a frame)", it) }
         on = true
         ctx.log("Home layer on")
     }
@@ -683,6 +694,32 @@ internal object HomeLayer {
         val w = proxy?.width?.takeIf { it > 0 } ?: decor?.width ?: return false
         forEachDrawn(w) { v, _, _ -> if (v.isDirty) return true }
         return false
+    }
+
+    /**
+     * The window's next frame (the ghost gone) and the layer's (the widget shown again) are
+     * applied as one transaction. Both are invalidated here, so both draw this frame.
+     */
+    private fun syncGhostRemoval(v: View, remove: () -> Any?): Any? {
+        val window = decor?.rootSurfaceControl
+        val layer = proxy?.rootSurfaceControl
+        if (window == null || layer == null) return remove()
+        val group = android.window.SurfaceSyncGroup("NothingKit home layer ghost")
+        group.add(window, null)
+        group.add(layer, null)
+        try {
+            return remove()
+        } finally {
+            // Never left unready: the window's frames would wait for it.
+            runCatching {
+                (v.parent as? View)?.invalidate()
+                v.invalidate()
+                redraw()
+                decor?.invalidate()
+            }.onFailure { fail(it) }
+            group.markSyncReady()
+            LauncherTrace.write("H ghost removed: synced frames")
+        }
     }
 
     /** A page of the workspace or the hotseat: what the layer draws the children of. */

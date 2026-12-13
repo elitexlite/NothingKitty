@@ -177,6 +177,13 @@ class LucentBlur(
                     var v: View? = blur.owner.get() ?: continue
                     while (v != null && v !== root) v = v.parent as? View
                     if (v == null) continue
+                    // Drawn by another surface now (the home layer under a close's landing), which
+                    // places the region from this entry before it draws the card again: removed, the
+                    // widget had no blur for a frame. That surface's region is not the lost one.
+                    if (blur.owner.get()?.let { drawnElsewhere?.invoke(it) } == true) {
+                        blur.owner.get()?.invalidate()
+                        continue
+                    }
                     blurs.remove(frosted)
                     frosted.invalidateSelf()
                     blur.owner.get()?.invalidate()
