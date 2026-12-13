@@ -104,7 +104,7 @@ internal object DirectorDrive {
         runCatching { releaseScale() }
         runCatching { releaseAttach() }
         runCatching { releaseLiveTile() }
-        runCatching { CardsRise.apply(recents, 0f) }
+        runCatching { CardsPose.release() }
         runCatching { WindowModeTip.drive(0f, false) }
         runCatching { HomeDim.clear() }
         runCatching { LauncherBlurGate.reapply() }
@@ -137,7 +137,7 @@ internal object DirectorDrive {
         runCatching { ctx.deoptimize(m) }
         runCatching { gateLiveTile(ctx) }.onFailure { ctx.logError("TRACE M live tile gate", it) }
         runCatching { guardRawScale(ctx) }.onFailure { ctx.logError("TRACE M raw scale guard", it) }
-        runCatching { CardsRise.install(ctx) }.onFailure { ctx.logError("Recents cards don't rise", it) }
+        runCatching { CardsPose.install(ctx) }.onFailure { ctx.logError("Recents cards keep the host's pose (no rise, no smoothing)", it) }
         runCatching { OverviewResistRelease.install(ctx) }.onFailure { ctx.logError("Recents release keeps the host's curve", it) }
         @Suppress("UNCHECKED_CAST")
         adjacentOffset = runCatching {
