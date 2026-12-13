@@ -18,8 +18,9 @@ import java.lang.reflect.Method
  *
  * Released home it is shown again just before the release builds its animation: the floating
  * icon hides it again in that same call, so no frame draws it, and if no floating icon is made
- * (no slot found, a widget) it is simply back. Released elsewhere it comes back once the icons
- * have faded out ([HomePeek]'s stop). Folders keep their icon: an app inside one closes into the
+ * (no slot found, a widget) it is simply back. Released elsewhere it fades back in over
+ * [FADE_MS] ([HomePeek]'s stop: the home layer keeps the icons on screen in overview, where it
+ * popped in at once), through its icon drawable's alpha. Folders keep their icon: an app inside one closes into the
  * folder. Main thread.
  */
 internal object ClosingIconHide {
@@ -37,6 +38,20 @@ internal object ClosingIconHide {
 
     /** The icon hidden for the running gesture. */
     private var hidden: View? = null
+
+    private const val FADE_MS = 250L
+    private var fade: android.animation.ValueAnimator? = null
+    private var fading: android.graphics.drawable.Drawable? = null
+    private var fadeTarget = 255
+    private val getIcon by lazy { bubble.getMethod("getIcon") }
+
+    /** Ends a fade-in at once (its drawable at full alpha). */
+    private fun endFade() {
+        fade?.cancel()
+        fade = null
+        fading?.let { it.alpha = fadeTarget; it.invalidateSelf() }
+        fading = null
+    }
 
     fun install(ctx: HookContext) {
         this.ctx = ctx
@@ -79,6 +94,7 @@ internal object ClosingIconHide {
     /** A swipe up from an app started over [launcher]; [handler] is its swipe handler. */
     fun begin(handler: Any?, launcher: Any?) {
         restore()
+        endFade()
         if (!ready || handler == null || launcher == null) return
         runCatching {
             // Looking up closes an open folder that doesn't hold the app: leave that to the release.
@@ -99,12 +115,36 @@ internal object ClosingIconHide {
         }.onFailure { ctx.logError("Closing app's icon not found", it) }
     }
 
-    /** Shows the icon hidden for the gesture again, if any. */
-    fun restore() {
+    /** Shows the icon hidden for the gesture again, if any; [fadeIn] over [FADE_MS], else at once. */
+    fun restore(fadeIn: Boolean = false) {
         val icon = hidden ?: return
         hidden = null
         runCatching { setIconVisible.invoke(icon, true) }
             .onFailure { ctx.logError("Closing app's icon not shown again", it) }
-        LauncherTrace.log { "closing icon restored" }
+        LauncherTrace.log { "closing icon restored fade=$fadeIn" }
+        if (!fadeIn) return
+        runCatching {
+            endFade()
+            val d = getIcon.invoke(icon) as? android.graphics.drawable.Drawable ?: return
+            fadeTarget = d.alpha
+            fading = d
+            d.alpha = 0
+            d.invalidateSelf()
+            fade = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = FADE_MS
+                addUpdateListener {
+                    val t = it.animatedValue as Float
+                    d.alpha = (fadeTarget * t * t * (3f - 2f * t)).toInt()
+                    d.invalidateSelf()
+                    icon.invalidate()
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (fade === animation) { fade = null; fading = null }
+                    }
+                })
+                start()
+            }
+        }.onFailure { ctx.logError("Closing app's icon fade-in failed", it) }
     }
 }

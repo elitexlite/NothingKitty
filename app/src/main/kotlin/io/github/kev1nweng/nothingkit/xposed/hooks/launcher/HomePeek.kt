@@ -261,7 +261,7 @@ internal object HomePeek {
         if (!active) return
         LauncherTrace.log { "peek stop shown=$shown" }
         active = false
-        ClosingIconHide.restore()
+        ClosingIconHide.restore(fadeIn = true)
         leaving = false
         decor?.removeCallbacks(applyAway)
         observer?.let { if (it.isAlive) it.removeOnPreDrawListener(preDraw) }
