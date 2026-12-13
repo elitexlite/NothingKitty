@@ -341,6 +341,15 @@ class LucentBlur(
         // again). Its node, still drawn by that surface's tree until re-recorded, placed it there
         // for a frame or two at that tree's (unscaled) place, over the other's.
         if (drawnElsewhere?.invoke(view) == true) {
+            // Shown meanwhile, by the other surface: handed back, the card goes on in full. A
+            // fade-in state left from before (the icons hidden under an app) faded the window's
+            // region in from 0 at a hand-back at rest, while the other surface's regions were
+            // already gone: the frosted cards showed nearly clear for ≈150 ms.
+            blur.shown = true
+            blur.fadeStart = -1
+            // The rim (drawn with the card, in whichever tree draws it) follows the fade: left at
+            // a hidden card's 0 it was missing on the layer and popped in at the hand-back.
+            blur.fade = 1f
             val r = if (suppressed) 0 else radius
             if (blur.alpha == 0 && blur.radius == r) return false
             blur.alpha = 0
