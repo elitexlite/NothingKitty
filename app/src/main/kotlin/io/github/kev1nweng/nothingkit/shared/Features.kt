@@ -249,6 +249,14 @@ object Features {
         targets = setOf(Packages.NOTHING_LAUNCHER),
     )
 
+    val PINYIN_APP_SEARCH = Feature(
+        key = "pinyin_app_search",
+        category = Category.LAUNCHER,
+        title = R.string.feature_pinyin_app_search_title,
+        summary = R.string.feature_pinyin_app_search_summary,
+        targets = setOf(Packages.NOTHING_LAUNCHER),
+    )
+
     val APP_TRANSITION_BLUR = Feature(
         key = "app_transition_blur",
         category = Category.LAUNCHER,
@@ -492,6 +500,7 @@ object Features {
         // Theme & wallpaper
         DUAL_WALLPAPER,
         LUCENT_LIVE_BLUR,
+        PINYIN_APP_SEARCH,
         GLASS_RIM,
         // Display
         REFRESH_IDLE_TIMEOUT,

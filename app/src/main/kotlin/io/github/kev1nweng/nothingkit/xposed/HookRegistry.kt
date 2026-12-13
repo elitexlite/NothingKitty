@@ -96,6 +96,7 @@ object HookRegistry {
         DrawerBlurHook,
         DrawerBackHook,
         ThumbReachHook,
+        io.github.kev1nweng.nothingkit.xposed.hooks.launcher.PinyinAppSearchHook,
         AppTransitionBlurHook,
         DualWallpaperHook,
         DualWallpaperFrostedHook,
