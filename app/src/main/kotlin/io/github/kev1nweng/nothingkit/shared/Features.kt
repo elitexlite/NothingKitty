@@ -121,6 +121,14 @@ object Features {
         targets = setOf(Packages.SYSTEM_UI),
     )
 
+    val AOD_WAKE_LEAN = Feature(
+        key = "aod_wake_lean",
+        category = Category.LOCKSCREEN,
+        title = R.string.feature_aod_wake_lean_title,
+        summary = R.string.feature_aod_wake_lean_summary,
+        targets = setOf(Packages.SYSTEM_UI),
+    )
+
     val LUCENT_LIVE_BLUR = Feature(
         key = "lucent_live_blur",
         category = Category.WALLPAPER,
@@ -458,6 +466,7 @@ object Features {
         BOUNCER_PIN_PAD_STYLE,
         BOUNCER_PIN_DOTS_POSITION,
         BOUNCER_EMERGENCY_ALIGN,
+        AOD_WAKE_LEAN,
         BOUNCER_SWIPE_FOLLOW,
         // Notifications & Quick Settings
         SHADE_BLUR,

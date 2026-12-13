@@ -3,9 +3,12 @@ package io.github.kev1nweng.nothingkit.xposed.hooks.systemui
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.Picture
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.PixelFormat
+import android.graphics.RenderNode
+import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -113,14 +116,59 @@ object WidgetAodCrossfadeHook : Hook {
         }
     }
 
-    private fun snapshot(view: View): BitmapDrawable {
+    /**
+     * Records [view] into a picture, replayed through a RenderNode. Rendering it into a bitmap
+     * (`Bitmap.createBitmap(Picture)`) instead made a hardware bitmap synchronously: a new
+     * ImageReader surface and a RenderThread draw the main thread waited for, ≈1.7 ms per widget
+     * inside FINISHED_WAKING_UP, the busiest stretch of a wake from AOD.
+     */
+    private fun snapshot(view: View): Drawable {
         val picture = Picture()
         view.draw(picture.beginRecording(view.width, view.height))
         picture.endRecording()
-        return BitmapDrawable(view.resources, Bitmap.createBitmap(picture))
+        return PictureSnapshot(picture, view.width, view.height)
     }
 
-    private fun crossfade(view: View, parent: ViewGroup, snapshot: BitmapDrawable, blurs: List<Pair<android.graphics.drawable.Drawable, Int>>) {
+    /** Draws a recorded [picture] at its bounds with this drawable's alpha. */
+    private class PictureSnapshot(private val picture: Picture, width: Int, height: Int) : Drawable() {
+        private val node = RenderNode("NothingKitWidgetSnapshot").apply {
+            setPosition(0, 0, width, height)
+            val canvas = beginRecording(width, height)
+            canvas.drawPicture(picture)
+            endRecording()
+        }
+        private var alpha = 255
+
+        override fun draw(canvas: Canvas) {
+            if (alpha == 0) return
+            val b = bounds
+            if (canvas.isHardwareAccelerated) {
+                node.setAlpha(alpha / 255f)
+                val save = canvas.save()
+                canvas.translate(b.left.toFloat(), b.top.toFloat())
+                canvas.drawRenderNode(node)
+                canvas.restoreToCount(save)
+            } else {
+                val save = canvas.saveLayerAlpha(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), alpha)
+                canvas.translate(b.left.toFloat(), b.top.toFloat())
+                canvas.drawPicture(picture)
+                canvas.restoreToCount(save)
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            if (this.alpha == alpha) return
+            this.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun getAlpha(): Int = alpha
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun crossfade(view: View, parent: ViewGroup, snapshot: Drawable, blurs: List<Pair<android.graphics.drawable.Drawable, Int>>) {
         val left = (view.left + view.translationX).toInt()
         val top = (view.top + view.translationY).toInt()
         snapshot.setBounds(left, top, left + view.width, top + view.height)

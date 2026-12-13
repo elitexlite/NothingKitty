@@ -46,6 +46,7 @@ import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.GlassRimHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.UnlockSoundOnceHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.UnlockZoomHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.WidgetAodCrossfadeHook
+import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.AodWakeLeanHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LucentLiveBlurHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.launcher.DualWallpaperFrostedHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.launcher.LucentLiveBlurLauncherHook
@@ -63,6 +64,7 @@ object HookRegistry {
         LockscreenIndicationOffsetHook,
         LockscreenWakeAnimationHook,
         WidgetAodCrossfadeHook,
+        AodWakeLeanHook,
         LucentLiveBlurHook,
         LucentLiveBlurLauncherHook,
         UnlockZoomHook,
