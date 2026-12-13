@@ -41,16 +41,16 @@ internal object ClosingIconHide {
 
     private const val FADE_MS = 250L
     private var fade: android.animation.ValueAnimator? = null
-    private var fading: android.graphics.drawable.Drawable? = null
-    private var fadeTarget = 255
     private val getIcon by lazy { bubble.getMethod("getIcon") }
 
-    /** Ends a fade-in at once (its drawable at full alpha). */
+    /**
+     * Ends a fade-in at once: the animator's end listener (run synchronously by `cancel`) puts its
+     * drawable back at full alpha.
+     */
     private fun endFade() {
-        fade?.cancel()
+        val a = fade ?: return
         fade = null
-        fading?.let { it.alpha = fadeTarget; it.invalidateSelf() }
-        fading = null
+        a.cancel()
     }
 
     fun install(ctx: HookContext) {
@@ -126,25 +126,30 @@ internal object ClosingIconHide {
         runCatching {
             endFade()
             val d = getIcon.invoke(icon) as? android.graphics.drawable.Drawable ?: return
-            fadeTarget = d.alpha
-            fading = d
+            // A drawable left part-faded by an older build would read as its own target.
+            val target = d.alpha.takeIf { it > 0 } ?: 255
+            if (target < 255) LauncherTrace.log { "closing icon drawable alpha was $target" }
             d.alpha = 0
             d.invalidateSelf()
-            fade = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = FADE_MS
-                addUpdateListener {
-                    val t = it.animatedValue as Float
-                    d.alpha = (fadeTarget * t * t * (3f - 2f * t)).toInt()
+            val anim = android.animation.ValueAnimator.ofFloat(0f, 1f)
+            fade = anim
+            anim.duration = FADE_MS
+            anim.addUpdateListener {
+                val t = it.animatedValue as Float
+                d.alpha = (target * t * t * (3f - 2f * t)).toInt()
+                d.invalidateSelf()
+                icon.invalidate()
+            }
+            // Ended or cancelled (a new gesture, another fade), the icon is left whole.
+            anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    d.alpha = target
                     d.invalidateSelf()
                     icon.invalidate()
+                    if (fade === animation) fade = null
                 }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        if (fade === animation) { fade = null; fading = null }
-                    }
-                })
-                start()
-            }
+            })
+            anim.start()
         }.onFailure { ctx.logError("Closing app's icon fade-in failed", it) }
     }
 }
