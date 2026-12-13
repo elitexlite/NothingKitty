@@ -1,5 +1,6 @@
 package io.github.kev1nweng.nothingkit.xposed.hooks.launcher
 
+import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -609,9 +610,12 @@ internal object HomeLayer {
     private val updateBoundsLayer by lazy {
         vriClass.getDeclaredMethod("updateAndGetBoundsLayer", SurfaceControl.Transaction::class.java).apply { isAccessible = true }
     }
-    private val updateRelativeZ by lazy {
-        android.view.SurfaceView::class.java.getDeclaredMethod("updateRelativeZ", SurfaceControl.Transaction::class.java).apply { isAccessible = true }
-    }
+    @SuppressLint("BlockedPrivateApi")
+    private fun findUpdateRelativeZ() =
+        android.view.SurfaceView::class.java.getDeclaredMethod("updateRelativeZ", SurfaceControl.Transaction::class.java)
+            .apply { isAccessible = true }
+
+    private val updateRelativeZ by lazy(::findUpdateRelativeZ)
 
     /**
      * The views the layer draws: each on-screen page's children and the hotseat's, with their
