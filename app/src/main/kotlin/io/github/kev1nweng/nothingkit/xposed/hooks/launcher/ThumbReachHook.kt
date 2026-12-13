@@ -21,12 +21,12 @@ import kotlin.math.hypot
 import kotlin.math.pow
 
 /**
- * One-handed reach on the home screen: swipe up from the right edge and the current page's icons and
- * the hotseat gather toward the bottom-right corner, within the thumb's reach; slide onto one and
+ * One-handed reach on the home screen: swipe up from either side edge and the current page's icons
+ * and the hotseat gather toward that side's bottom corner, within the thumb's reach; slide onto one and
  * lift to open it (a folder opens), lift anywhere else to put them back.
  *
- * Taken in `Launcher.dispatchTouchEvent`, ahead of every touch controller: a down in the right edge
- * strip (24dp, clear of the last icon column) is held back until the finger shows where it goes. Upward → the gesture is ours (the rest of
+ * Taken in `Launcher.dispatchTouchEvent`, ahead of every touch controller: a down in a side edge
+ * strip ([EDGE_DP]) is held back until the finger shows where it goes. Upward → the gesture is ours (the rest of
  * the stream never reaches the launcher, so swipe-up-for-drawer doesn't start); sideways, down, a
  * lift or a pause → the held down is replayed and the stream goes on as usual. A down in that strip
  * also starts the system's back gesture, which only triggers on a horizontal drag.
@@ -40,7 +40,7 @@ object ThumbReachHook : Hook {
     override val feature = Features.THUMB_REACH
     override val targets = setOf(Packages.NOTHING_LAUNCHER)
 
-    private const val EDGE_DP = 24f
+    private const val EDGE_DP = 36f
     private const val TRIGGER_DP = 14f
     private const val BOTTOM_EXCLUDE_DP = 72f
     private const val HOLD_MS = 280L
@@ -81,6 +81,8 @@ object ThumbReachHook : Hook {
     private var progress = 0f
     private var gatherAnim: ValueAnimator? = null
     private var picked: Item? = null
+    /** The gesture started at the left edge: gather toward the bottom-left. */
+    private var fromLeft = false
     private var pickRadius = 0f
     private val handler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -169,11 +171,14 @@ object ThumbReachHook : Hook {
                 val width = activity.window.decorView.width
                 val height = activity.window.decorView.height
                 if (ev.rawY > height - BOTTOM_EXCLUDE_DP * density || ev.rawY < height * 0.2f) return null
-                // Only the strip right of the last icon column (reaching in to that column's center
-                // it took swipes meant for the icons there).
-                if (ev.rawX < width - EDGE_DP * density) return null
+                // Only the side strips (reaching in to an outer column's center took swipes meant for
+                // the icons there).
+                val edge = EDGE_DP * density
+                val left = ev.rawX <= edge
+                if (!left && ev.rawX < width - edge) return null
                 if (!canStart(activity)) return null
                 mode = Mode.PENDING
+                fromLeft = left
                 held = MotionEvent.obtain(ev)
                 pendingReplay = replayRunnable(activity, proceed).also { handler.postDelayed(it, HOLD_MS) }
                 return true
@@ -312,7 +317,7 @@ object ThumbReachHook : Hook {
                 .minOfOrNull { (a, b) -> along(b) - along(a) } ?: (size * 1.4f)
         val fx = (target / pitch({ it.ox }, { it.oy })).coerceAtMost(1f)
         val fy = (target / pitch({ it.oy }, { it.ox })).coerceAtMost(1f)
-        val ax = all.maxOf { it.ox }
+        val ax = if (fromLeft) all.minOf { it.ox } else all.maxOf { it.ox }
         val ay = all.maxOf { it.oy }
         for (item in all) {
             item.cx = ax + (item.ox - ax) * fx
