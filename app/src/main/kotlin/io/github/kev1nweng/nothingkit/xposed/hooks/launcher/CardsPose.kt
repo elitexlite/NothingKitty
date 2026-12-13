@@ -162,12 +162,16 @@ internal object CardsPose {
      * Who wrote: an animator in one of its regular frames (its own value, however far it moved),
      * or anything else (a direct set; an animator's `end()`, or a listener of its start / end; a
      * controller scrubbed by touch: no animation frame on the stack). A controller played by an
-     * animator (`AnimatorPlaybackController`, the swipe's shift) counts as the animator. Only walked for writes that land off the host's motion.
+     * animator (`AnimatorPlaybackController`) counts as the animator, and so does the swipe's shift. Only walked for writes that land off the host's motion.
      */
     private fun writerOf(stack: Array<StackTraceElement>): HostFollow.Writer {
         var frame = false
         for (e in stack) {
             val c = e.className
+            // The swipe's shift (`AbsSwipeUpHandler.onCurrentShiftUpdated`): the finger through
+            // [DragFollow]'s spring, or its release animation. Continuous already; absorbed, a
+            // fast drag's every frame lagged and caught up after the release.
+            if (e.methodName == "onCurrentShiftUpdated") return HostFollow.Writer.ANIMATOR
             // A listener's start / end callback sets values outright.
             if (e.methodName.startsWith("onAnimationEnd") || e.methodName.startsWith("onAnimationCancel") ||
                 e.methodName.startsWith("onAnimationStart")) return HostFollow.Writer.OTHER
