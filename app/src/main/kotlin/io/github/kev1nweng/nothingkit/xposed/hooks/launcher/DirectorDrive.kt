@@ -257,7 +257,9 @@ internal object DirectorDrive {
         val goal = (HomeDim.flightCover() ?: channel).let {
             if (HomeDim.flightClosing() && !last.isNaN() && blurValid && it > last) last else it
         }
-        val dt = ((now - blurShownNanos) / 1e9).coerceIn(0.0, 0.05)
+        // At most a frame: not called while a drag holds the blur, the first frame of a flight
+        // otherwise took the whole lag at once (90 → 49 px at a close's release).
+        val dt = ((now - blurShownNanos) / 1e9).coerceIn(0.0, 1.0 / 60)
         blurShownNanos = now
         val shown = if (last.isNaN() || !blurValid) goal else (goal + (last - goal) * kotlin.math.exp(-dt / BLUR_BIND_TAU)).toFloat()
         blurShown = if (kotlin.math.abs(shown - goal) < 0.002f) goal else shown

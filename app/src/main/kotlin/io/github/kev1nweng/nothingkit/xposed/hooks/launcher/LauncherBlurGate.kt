@@ -146,11 +146,11 @@ internal object LauncherBlurGate {
     fun launcher(): Any? = runCatching { lastDepthController?.get()?.let { containerField?.get(it) } }.getOrNull()
     private var maxBlurField: java.lang.reflect.Field? = null
 
-    /** The host's blur as applied last, a fraction of its maximum radius ([DirectorDrive]'s readback). */
+    /** The host's blur as applied last, as seen ([toPerceived] of its radius; [DirectorDrive]'s readback). */
     fun blurFraction(): Float = runCatching {
         val c = lastDepthController?.get() ?: return 0f
         val max = maxBlurField?.getInt(c) ?: return 0f
-        if (max <= 0) 0f else (currentBlurField?.getInt(c) ?: 0).toFloat() / max
+        if (max <= 0) 0f else toPerceived((currentBlurField?.getInt(c) ?: 0).toFloat() / max, max)
     }.getOrDefault(0f)
 
     private var blurSurfaceField: java.lang.reflect.Field? = null
@@ -369,12 +369,68 @@ internal object LauncherBlurGate {
         val map = depthController.getDeclaredMethod("mapDepthToBlur", Float::class.javaPrimitiveType)
         ctx.deoptimize(map)
         // Every result goes through the director (M3): its radius while it owns it; the host's mapping is its truth (§6.3).
+        // Everything up to here is perceived blur; what the host multiplies by its maximum radius is the radius ([toRadius]).
         ctx.module.hook(map).intercept { chain ->
-            if (applyingDrawer) return@intercept DirectorDrive.blurFor(chain.proceed() as Float)
+            val perceived = mapPerceived(chain)
+            // Static: the maximum radius is the last applying controller's.
+            val max = runCatching { lastDepthController?.get()?.let { maxBlurField?.getInt(it) } }.getOrNull() ?: 0
+            toRadius(perceived, max)
+        }
+
+        // Icons: the base implementation serves every stable state but ALL_APPS (which keeps its own).
+        val launcher = ctx.findClass("com.android.launcher3.Launcher")
+        ctx.module.hook(launcherState.getDeclaredMethod("shouldBlurWorkspace", launcher, launcherState)).intercept { chain ->
+            val state = chain.getArg(1)
+            if (state in arrange || unify?.active == true) false else state !== allApps || chain.proceed() as Boolean
+        }
+    }
+
+    /**
+     * Blur as seen (0–1) → the fraction of the maximum radius to apply, so that a linear fade of
+     * the blur reads as even. Watson & Ahumada 2011 ("Blur clarified", J. Vision 11(5)), the Weber
+     * model fitted to seven blur-discrimination studies: perceived blur is ψ = √(σ² + β²) (eq. 3, σ
+     * the equivalent Gaussian's standard deviation, β the eye's intrinsic blur, 0.6–1.2 arcmin
+     * fitted, the dip near 1 arcmin) and two blurs differ visibly when ψ₂ = ω·ψ₁ (eq. 2, ρ = 1):
+     * a just-noticeable step is a constant ratio of ψ, so the perceived scale (Fechner) is ln ψ,
+     * normalized p = ln(1 + σ²/β²) / ln(1 + σ_max²/β²). Here σ = 0.235 × the SF radius (RackDefocus's
+     * disc is radius × 48 / 102 px, a disc's σ is half its radius) and β = [INTRINSIC_BLUR_ARCMIN]
+     * at [VIEW_MM] from the panel. With the radius linear in time, the last 22% of a fade (20 → 0
+     * px) carried 58% of the perceived change: a blur that held, then cleared at once.
+     */
+    fun toRadius(perceived: Float, maxPx: Int): Float {
+        if (perceived <= 0f) return 0f
+        if (perceived >= 1f || maxPx <= 0) return perceived.coerceAtMost(1f)
+        val k = maxPx / intrinsicRadius()
+        return (kotlin.math.sqrt(Math.pow(1.0 + k * k, perceived.toDouble()) - 1.0) / k).toFloat()
+    }
+
+    /** The inverse of [toRadius]: a radius fraction as seen. */
+    fun toPerceived(radius: Float, maxPx: Int): Float {
+        if (radius <= 0f) return 0f
+        if (radius >= 1f || maxPx <= 0) return radius.coerceAtMost(1f)
+        val k = maxPx / intrinsicRadius()
+        return (Math.log1p((k * radius) * (k * radius).toDouble()) / Math.log1p(k * k)).toFloat()
+    }
+
+    private const val INTRINSIC_BLUR_ARCMIN = 1.0
+    private const val VIEW_MM = 330.0
+    /** SF blur radius → equivalent Gaussian σ in px: RackDefocus's disc radius (× 48 / 102), halved. */
+    private const val SIGMA_PER_RADIUS = 0.5 * 48.0 / 102.0
+
+    /** β in SF radius units (≈ 7.4 on a 460 ppi panel). */
+    private fun intrinsicRadius(): Double {
+        val dpi = android.content.res.Resources.getSystem().displayMetrics.xdpi.toDouble().takeIf { it > 50 } ?: 460.0
+        val arcminPerPx = 25.4 / dpi / VIEW_MM * (180.0 / Math.PI * 60.0)
+        return INTRINSIC_BLUR_ARCMIN / arcminPerPx / SIGMA_PER_RADIUS
+    }
+
+    private fun mapPerceived(chain: io.github.libxposed.api.XposedInterface.Chain): Float {
+        run {
+            if (applyingDrawer) return DirectorDrive.blurFor(chain.proceed() as Float)
             val raw = chain.getArg(0) as Float
             if (applyingArrange) {
                 // Only what is left above the arranging state's own depth (see ARRANGE_DEPTH).
-                return@intercept DirectorDrive.blurFor(((raw - ARRANGE_DEPTH) / (FULL_BLUR_DEPTH - ARRANGE_DEPTH)).coerceIn(0f, 1f))
+                return DirectorDrive.blurFor(((raw - ARRANGE_DEPTH) / (FULL_BLUR_DEPTH - ARRANGE_DEPTH)).coerceIn(0f, 1f))
             }
             val depth = raw
             val wasFalling = falling
@@ -386,22 +442,15 @@ internal object LauncherBlurGate {
             lastDepth = depth
             timedClear = false
             if (falling && depthTweened && iconsHiddenAtRelease && !applyingFromOverview) {
-                if (depth <= 1e-3f) return@intercept DirectorDrive.blurFor(0f)
+                if (depth <= 1e-3f) return DirectorDrive.blurFor(0f)
                 val t = ((android.os.SystemClock.uptimeMillis() - fallStart).toFloat() /
                     (LauncherAnimExpoHook.CROSSFADE_PART * LauncherAnimExpoHook.DURATION_MS)).coerceIn(0f, 1f)
                 timedClear = t < 1f
-                return@intercept DirectorDrive.blurFor((fallFrom / FULL_BLUR_DEPTH).coerceIn(0f, 1f) * (1f - t * t * (3f - 2f * t)))
+                return DirectorDrive.blurFor((fallFrom / FULL_BLUR_DEPTH).coerceIn(0f, 1f) * (1f - t * t * (3f - 2f * t)))
             }
             // Overview → home is a short linear tween, not the spring's long tail: clear over all of it.
             val from = if (falling && !applyingFromOverview && !depthTweened) CLEAR_BY_DEPTH else 0f
-            DirectorDrive.blurFor(((depth - from) / (FULL_BLUR_DEPTH - from)).coerceIn(0f, 1f))
-        }
-
-        // Icons: the base implementation serves every stable state but ALL_APPS (which keeps its own).
-        val launcher = ctx.findClass("com.android.launcher3.Launcher")
-        ctx.module.hook(launcherState.getDeclaredMethod("shouldBlurWorkspace", launcher, launcherState)).intercept { chain ->
-            val state = chain.getArg(1)
-            if (state in arrange || unify?.active == true) false else state !== allApps || chain.proceed() as Boolean
+            return DirectorDrive.blurFor(((depth - from) / (FULL_BLUR_DEPTH - from)).coerceIn(0f, 1f))
         }
     }
 
