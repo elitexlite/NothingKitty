@@ -215,6 +215,9 @@ internal object LauncherBlurGate {
                 runCatching { HomeDim.joinNewBlur(txField.get(result) as android.view.SurfaceControl.Transaction, after) }
                     .onFailure { ctx.logError("Home dim: not moved with a new blur layer", it) }
             }
+            // The home layer goes under the blur's new carrier in the same transaction.
+            if (result != null) runCatching { HomeLayer.followCarrier(txField.get(result) as android.view.SurfaceControl.Transaction) }
+                .onFailure { ctx.logError("Home layer: not moved with the blur's carrier", it) }
             result
         }
     }

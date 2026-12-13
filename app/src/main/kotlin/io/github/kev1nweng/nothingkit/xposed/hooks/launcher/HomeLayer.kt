@@ -425,19 +425,7 @@ internal object HomeLayer {
         if (!surfacesChanged && !regionsChanged && placedBase === base && placedCarrier === carrier && sentShown == shown && s == lastScale && a == lastAlpha && px == lastPx && py == lastPy) return
         val t = SurfaceControl.Transaction()
         if (surfacesChanged) if (shown) moveSurfaces(t, sc) else restoreSurfaces(t)
-        if (placedBase !== base || placedCarrier !== carrier) {
-            // Under the surface that carries the blur, so it blurs the icons: the window, or
-            // overview's live tile (the app's task, under the whole launcher window).
-            t.reparent(sc, base)
-            if (carrier === base) t.setLayer(sc, -2) else setRelativeLayer.invoke(t, sc, carrier, -2)
-            regionSurface?.takeIf { it.isValid }?.let { rs ->
-                t.reparent(rs, base)
-                if (carrier === base) t.setLayer(rs, -3) else setRelativeLayer.invoke(t, rs, carrier, -3)
-            }
-            LauncherTrace.write("H layer under ${if (carrier === base) "window" else carrier}")
-            placedBase = base
-            placedCarrier = carrier
-        }
+        if (placedBase !== base || placedCarrier !== carrier) placeUnder(t, sc, base, carrier, "")
         t.setScale(sc, s, s)
         t.setPosition(sc, px - s * px, py - s * py)
         t.setAlpha(sc, a)
@@ -457,6 +445,36 @@ internal object HomeLayer {
         lastPy = py
         sentShown = shown
         withFrame(d, t)
+    }
+
+    /**
+     * Under the surface that carries the blur, so it blurs the icons: the window, or overview's
+     * live tile (the app's task, under the whole launcher window).
+     */
+    private fun placeUnder(t: SurfaceControl.Transaction, sc: SurfaceControl, base: SurfaceControl, carrier: SurfaceControl, how: String) {
+        t.reparent(sc, base)
+        if (carrier === base) t.setLayer(sc, -2) else setRelativeLayer.invoke(t, sc, carrier, -2)
+        regionSurface?.takeIf { it.isValid }?.let { rs ->
+            t.reparent(rs, base)
+            if (carrier === base) t.setLayer(rs, -3) else setRelativeLayer.invoke(t, rs, carrier, -3)
+        }
+        LauncherTrace.write("H layer under ${if (carrier === base) "window" else carrier}$how")
+        placedBase = base
+        placedCarrier = carrier
+    }
+
+    /**
+     * The blur changes carrier (`setupBlurSurface`: overview's live tile ends or begins) in [t],
+     * which the depth controller applies at once or with the next frame: the layer moves in it.
+     * Moved with the launcher's next frame instead, it sat a frame under the old carrier while
+     * the new one blurred (the home screen's brightness flickered as recents began to leave).
+     */
+    fun followCarrier(t: SurfaceControl.Transaction) {
+        if (!on || placedBase == null) return
+        val sc = surface?.takeIf { it.isValid } ?: return
+        val (base, carrier) = LauncherBlurGate.blurCarrier() ?: return
+        if (placedBase === base && placedCarrier === carrier) return
+        placeUnder(t, sc, base, carrier, " (with the blur)")
     }
 
     private val regionMatrix = android.graphics.Matrix()
