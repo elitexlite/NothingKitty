@@ -2,6 +2,7 @@ package io.github.kev1nweng.nothingkit.xposed.hooks.systemui
 
 import android.content.Context
 import android.graphics.Color
+import android.view.WindowManager
 import io.github.kev1nweng.nothingkit.shared.Features
 import io.github.kev1nweng.nothingkit.xposed.Hook
 import io.github.kev1nweng.nothingkit.xposed.HookContext
@@ -25,12 +26,9 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  * notifications = `notification_scrim_base`; the fallbacks without blur. AOSP's private helpers
  * (`shadePanelStandard`, …) still ship and are called.
  *
- * Changed from AOSP: the layers are reversed and spread apart. AOSP's panel is ≈72% (32% fg over
- * 32% bg over the 40% scrim) and its notification scrim 50%. Here notifications are the solid
- * layer at [NOTIFICATION_SCRIM_ALPHA] and the QS panel is scaled to ≈60% ([PANEL_ALPHA_SCALE]):
- * a 20-point opacity step, which over mid-tone wallpapers (L* 40–80) separates them by ≈8–12 L*,
- * about the tonal gap between Material 3's surface and surfaceContainerHigh. Over dark wallpapers
- * no opacity split is visible; more transparent panels wash out over light ones.
+ * The QS panel is scaled to ≈60% ([PANEL_ALPHA_SCALE]); the notification scrim keeps AOSP's 50%
+ * alpha ([NOTIFICATION_SCRIM_ALPHA]). The previous 80% notification alpha looked nearly opaque
+ * even with blur behind it, defeating the feature's transparency.
  *
  * Notification cards: AOSP's `notification_row_transparency` is on in Nothing's build, but
  * `ActivatableNotificationView.updateColors` sets both its translucent and opaque color to
@@ -41,7 +39,7 @@ object ShadeBlurHook : Hook {
     override val feature = Features.SHADE_BLUR
 
     /** Notification scrim alpha with blur (AOSP: 0.5). */
-    private const val NOTIFICATION_SCRIM_ALPHA = 0.8f
+    private const val NOTIFICATION_SCRIM_ALPHA = 0.5f
 
     /** Shade panel alpha scale with blur: AOSP's ≈0.72 → ≈0.60. */
     private const val PANEL_ALPHA_SCALE = 0.83f
@@ -101,7 +99,13 @@ object ShadeBlurHook : Hook {
             false
         }
         if (missing.isNotEmpty()) ctx.logError("Shade blur: flag readers not found: $missing")
-        ctx.log("Shade blur on; deoptimized $count methods")
+        val blurEnabled = runCatching {
+            val app = Class.forName("android.app.ActivityThread")
+                .getMethod("currentApplication")
+                .invoke(null) as? Context
+            app?.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled
+        }.onFailure { ctx.logError("Shade blur: could not read cross-window blur state", it) }.getOrNull()
+        ctx.log("Shade blur on; cross-window blur enabled=$blurEnabled; deoptimized $count methods")
     }
 
     private fun hookShadeColors(ctx: HookContext) {

@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README.zh.md)
 
+[![Build APK](https://github.com/elitexlite/NothingKitty/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/elitexlite/NothingKitty/actions/workflows/build.yml)
+
 UI/UX improvements for Nothing OS 5.x, as an Xposed module built on the modern
 [libxposed](https://github.com/libxposed/api) API (101 / 102). It runs on
 [Vector](https://github.com/JingMatrix/Vector) (formerly LSPosed's JingMatrix fork) or LSPosed 2.
@@ -77,6 +79,13 @@ the affected process restarts; the settings page has a "Restart scope" action in
 | AOSP Quick Settings *(experimental)* | Replaces Nothing's tile layout with Android 17's stock panel: paged grid, large / small tiles and order editable in the AOSP editor | |
 | Brightness slider in the collapsed shade | Shows the brightness slider under the first row of tiles; it moves into full QS as you expand | AOSP Quick Settings |
 | Quick Settings expand / collapse motion | QQS ↔ QS settles on a smooth spring, carrying your finger's speed after a swipe | |
+
+On Nothing OS 5, the system's split Notifications / Quick Settings option is separate from
+NothingKit. The AOSP Quick Settings switch replaces the tile grid; it does not enable transparency.
+For troubleshooting, start with the merged system layout and AOSP Quick Settings off. Turn on
+**Frosted notification shade** for shade transparency; **Blurred notification cards** depends on
+it. **Lucent: live blur** only affects the Lucent frosted views it hooks, not every translucent
+surface in the OS.
 
 The system turns window blur off when the phone is hot or in battery saver; the blur features
 then fall back to opaque colors.
@@ -174,7 +183,13 @@ Optional; each one goes with a feature. KernelSU 3.x needs a metamodule (for exa
 
 ## Build
 
-Needs JDK 17+ and the Android SDK (compileSdk 37.2; Gradle downloads it if missing).
+Needs JDK 17+ and the Android SDK (compileSdk 37.2).
+GitHub Actions builds the release APK on pushes to `main`, pull requests targeting `main`, and
+manual runs. Push a
+`v*` tag to publish a GitHub Release with the standalone APK, a ZIP containing the APK and its
+SHA-256 checksum, and the checksum file. Releases use the signing fallback documented below unless
+a release key is configured in the build environment. Dependabot checks GitHub Actions and Gradle
+dependencies weekly.
 
 ```bash
 ./gradlew :app:assembleDebug
