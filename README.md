@@ -87,8 +87,9 @@ For troubleshooting, start with the merged system layout and AOSP Quick Settings
 it. **Lucent: live blur** only affects the Lucent frosted views it hooks, not every translucent
 surface in the OS.
 
-The system turns window blur off when the phone is hot or in battery saver; the blur features
-then fall back to opaque colors.
+The system can turn window blur off when the phone is hot or in battery saver. The notification
+shade and cards remain translucent in that case, but without the frosted blur; other blur features
+may fall back to opaque colors.
 
 ### Home screen & recents
 

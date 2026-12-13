@@ -19,12 +19,11 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  * The flag method is trivial, so callers compiled ahead of time may have inlined `false`; every
  * method of the classes that read it is deoptimized.
  *
- * Nothing also rewrote `shade.ui.ShadeColors`: the shade panel (upper part) gets Nothing's own
- * neutral at ~54% alpha, and the notification scrim (lower part) stays opaque whether or not
- * blur is supported. They are restored to AOSP's (16 QPR2) logic: panel = framework
- * `shade_panel_fg` over `shade_panel_bg` (composited over `shade_panel_scrim` with `withScrim`),
- * notifications = `notification_scrim_base`; the fallbacks without blur. AOSP's private helpers
- * (`shadePanelStandard`, …) still ship and are called.
+ * Nothing also rewrote `shade.ui.ShadeColors`. Its colors are restored to AOSP's (16 QPR2) logic:
+ * panel = framework `shade_panel_fg` over `shade_panel_bg` (composited over
+ * `shade_panel_scrim` with `withScrim`), notifications = `notification_scrim_base`. The no-blur
+ * fallbacks keep the same Material colors but have their alpha reduced, so disabling window blur
+ * does not silently restore an opaque Material 3 surface.
  *
  * The QS panel is scaled to ≈60% ([PANEL_ALPHA_SCALE]); the notification scrim keeps AOSP's 50%
  * alpha ([NOTIFICATION_SCRIM_ALPHA]). The previous 80% notification alpha looked nearly opaque
@@ -32,8 +31,9 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  *
  * Notification cards: AOSP's `notification_row_transparency` is on in Nothing's build, but
  * `ActivatableNotificationView.updateColors` sets both its translucent and opaque color to
- * Nothing's solid `notification_background_color`. They are set back to AOSP's: `surfaceEffect1`
- * (dark `#8a131313`) when blur is supported, `materialColorSurfaceContainer` otherwise.
+ * Nothing's solid `notification_background_color`. They are set back to AOSP's `surfaceEffect1`
+ * (dark `#8a131313`) when blur is supported, and a translucent
+ * `materialColorSurfaceContainer` fallback otherwise.
  */
 object ShadeBlurHook : Hook {
     override val feature = Features.SHADE_BLUR
@@ -43,6 +43,9 @@ object ShadeBlurHook : Hook {
 
     /** Shade panel alpha scale with blur: AOSP's ≈0.72 → ≈0.60. */
     private const val PANEL_ALPHA_SCALE = 0.83f
+    private const val PANEL_FALLBACK_ALPHA = 0.60f
+    private const val NOTIFICATION_FALLBACK_ALPHA = 0.50f
+    private const val NOTIFICATION_CARD_FALLBACK_ALPHA = 0.75f
 
     /** Classes that call `Flags.notificationShadeBlur()` on Nothing OS 5.0 (jadx). */
     private val READERS = listOf(
@@ -128,15 +131,16 @@ object ShadeBlurHook : Hook {
                 } else {
                     standard
                 }
-                val alpha = (Color.alpha(panel) * PANEL_ALPHA_SCALE).toInt()
-                (panel and 0x00FFFFFF) or (alpha shl 24)
+                scaleAlpha(panel, PANEL_ALPHA_SCALE)
             } else {
-                panelFallback.invoke(null, context) as Int
+                scaleAlpha(panelFallback.invoke(null, context) as Int, PANEL_FALLBACK_ALPHA)
             }
         }
 
         fun notificationScrim(context: Context, blur: Boolean): Int {
-            if (!blur) return notifFallback.invoke(null, context) as Int
+            if (!blur) {
+                return scaleAlpha(notifFallback.invoke(null, context) as Int, NOTIFICATION_FALLBACK_ALPHA)
+            }
             // notificationScrimStandard is notification_scrim_base at 50%; keep its color only.
             val base = notifStandard.invoke(null, context) as Int
             return (base and 0x00FFFFFF) or ((NOTIFICATION_SCRIM_ALPHA * 255).toInt() shl 24)
@@ -165,13 +169,22 @@ object ShadeBlurHook : Hook {
             val context = view.context
             normal.setInt(view, effect1.invoke(null, context) as Int)
             val container = context.resources.getIdentifier("materialColorSurfaceContainer", "color", "android")
-            if (container != 0) opaque.setInt(view, context.getColor(container))
+            if (container != 0) {
+                val color = context.getColor(container)
+                val blurEnabled = context.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled == true
+                opaque.setInt(
+                    view,
+                    if (blurEnabled) color else scaleAlpha(color, NOTIFICATION_CARD_FALLBACK_ALPHA),
+                )
+            }
         }
         // updateColors runs before the tint is applied; the theme-change path sets the colors and
         // tints itself, so it is re-tinted.
         ctx.module.hook(row.getDeclaredMethod("updateColors")).intercept { chain ->
             val result = chain.proceed()
-            applyAosp(chain.thisObject as android.view.View)
+            val view = chain.thisObject as android.view.View
+            applyAosp(view)
+            updateTint.invoke(view)
             result
         }
         ctx.module.hook(row.getDeclaredMethod("updateBackgroundColorsForThemeChanged")).intercept { chain ->
@@ -213,6 +226,10 @@ object ShadeBlurHook : Hook {
         // colorResource is small enough to be inlined into the capsule.
         for (m in capsule.declaredMethods) runCatching { ctx.deoptimize(m) }
     }
+
+    /** Multiplies a packed ARGB color's alpha by a factor. */
+    private fun scaleAlpha(color: Int, scale: Float): Int =
+        (color and 0x00FFFFFF) or ((Color.alpha(color) * scale).toInt().coerceIn(0, 255) shl 24)
 
     /** `ColorUtils.compositeColors(foreground, background)`. */
     private fun composite(fg: Int, bg: Int): Int {
