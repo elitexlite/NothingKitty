@@ -66,7 +66,7 @@
     <string name="feature_qqs_brightness_title">下拉栏显示亮度条</string>
     <string name="feature_qqs_brightness_summary">首次下拉时在第一排磁贴下方显示亮度条，继续展开时它会移到完整的快捷设置面板里。需要开启原生快捷设置面板</string>
     <string name="feature_shade_blur_title">毛玻璃通知栏</string>
-    <string name="feature_shade_blur_summary">启用 AOSP 原生的半透明通知栏和快捷设置，背景用系统的窗口模糊。需要重启 SystemUI</string>
+    <string name="feature_shade_blur_summary">启用统一及分离布局的半透明通知栏和快捷设置，并使用系统窗口模糊。需支持跨窗口模糊；重启 SystemUI 生效</string>
     <string name="feature_shade_qs_expo_title">快捷设置展开收起动画</string>
     <string name="feature_shade_qs_expo_summary">下拉栏在首排磁贴（QQS）和完整快捷设置（QS）之间切换时，改用平滑的弹簧收尾；滑动松手时带上手指的速度</string>
     <string name="feature_notification_card_blur_title">通知卡片背景模糊</string>

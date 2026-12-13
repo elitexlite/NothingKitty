@@ -67,7 +67,7 @@
     <string name="feature_qqs_brightness_title">Brightness slider in the collapsed shade</string>
     <string name="feature_qqs_brightness_summary">Shows the brightness slider under the first row of tiles when the shade is pulled down; it moves into the full Quick Settings panel as you expand. Needs the stock Quick Settings panel</string>
     <string name="feature_shade_blur_title">Frosted notification shade</string>
-    <string name="feature_shade_blur_summary">Turns on AOSP\'s translucent notification shade and Quick Settings over the system window blur. Restart System UI to apply</string>
+    <string name="feature_shade_blur_summary">Enables translucent unified and separate notification shade / Quick Settings panels over system window blur. Requires cross-window blur; restart System UI to apply</string>
     <string name="feature_shade_qs_expo_title">Quick Settings expand / collapse motion</string>
     <string name="feature_shade_qs_expo_summary">Switching between the first row of tiles and full Quick Settings settles on a smooth spring instead of the stock decay and spring; after a swipe it carries your finger\'s speed</string>
     <string name="feature_notification_card_blur_title">Blurred notification cards</string>

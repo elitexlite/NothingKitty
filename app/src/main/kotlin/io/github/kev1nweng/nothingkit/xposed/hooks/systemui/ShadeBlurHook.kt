@@ -1,11 +1,13 @@
 package io.github.kev1nweng.nothingkit.xposed.hooks.systemui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.view.WindowManager
 import io.github.kev1nweng.nothingkit.shared.Features
 import io.github.kev1nweng.nothingkit.xposed.Hook
 import io.github.kev1nweng.nothingkit.xposed.HookContext
+import java.util.WeakHashMap
 
 /**
  * Turns on AOSP's translucent, blurred notification shade / QS (`com.android.systemui
@@ -14,7 +16,9 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  * alphas (`ScrimController` / `ScrimState`), the window blur in `NotificationShadeDepthController`
  * (otherwise zeroed while the scrims are visible, and by Nothing's `ntOpaqueShadeCoversScreen`
  * once the shade is fully open), and the shade / QS / footer colors. The blur itself is
- * SurfaceFlinger's background blur on the shade window.
+ * SurfaceFlinger's background blur on the shade window. The separate shade's overlay view models
+ * also gate transparency on blur support, and its Compose colors are independent of `ShadeColors`;
+ * both paths are handled here too.
  *
  * The flag method is trivial, so callers compiled ahead of time may have inlined `false`; every
  * method of the classes that read it is deoptimized.
@@ -87,6 +91,10 @@ object ShadeBlurHook : Hook {
         ctx.module.hook(flag).intercept { true }
 
         runCatching { hookShadeColors(ctx) }.onFailure { ctx.logError("Shade blur: ShadeColors not restored", it) }
+        runCatching { hookTransparencyGates(ctx) }
+            .onFailure { ctx.logError("Shade blur: overlay transparency gates not enabled", it) }
+        runCatching { hookOverlayColors(ctx) }
+            .onFailure { ctx.logError("Shade blur: separate shade colors not made translucent", it) }
         runCatching { hookNotificationRows(ctx) }.onFailure { ctx.logError("Shade blur: notification rows stay opaque", it) }
         runCatching { hookBrightnessCapsule(ctx) }.onFailure { ctx.logError("Shade blur: brightness slider stays opaque", it) }
 
@@ -109,6 +117,115 @@ object ShadeBlurHook : Hook {
             app?.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled
         }.onFailure { ctx.logError("Shade blur: could not read cross-window blur state", it) }.getOrNull()
         ctx.log("Shade blur on; cross-window blur enabled=$blurEnabled; deoptimized $count methods")
+    }
+
+    /**
+     * Overlay view models keep their own transparency gate, separate from the flag above. Promote
+     * that gate only when SystemUI reports cross-window blur support, so panels never become
+     * transparent over a sharp background when blur is unavailable.
+     */
+    private fun hookTransparencyGates(ctx: HookContext) {
+        val interactor = ctx.findClass("com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor")
+        val blurState = interactor.getMethod("isBlurCurrentlySupported")
+        val getValue = blurState.returnType.getMethod("getValue")
+        val states = WeakHashMap<Any, Any>()
+        val stateLock = Any()
+
+        fun supportsBlur(state: Any?): Boolean =
+            state != null && getValue.invoke(state) == true
+
+        val models = listOf(
+            "com.android.systemui.notifications.ui.viewmodel.NotificationsShadeOverlayContentViewModel",
+            "com.android.systemui.qs.ui.viewmodel.QuickSettingsShadeOverlayContentViewModel",
+            "com.android.systemui.shade.ui.viewmodel.ShadeSceneContentViewModel",
+            "com.android.systemui.qs.ui.viewmodel.QuickSettingsSceneContentViewModel",
+        )
+        for (name in models) {
+            val model = ctx.findClassOrNull(name)
+            if (model == null) {
+                ctx.logError("Shade blur: transparency model not found: $name")
+                continue
+            }
+            val field = runCatching {
+                model.getDeclaredField("windowRootViewBlurInteractor").apply { isAccessible = true }
+            }.getOrNull()
+            val constructors = if (field == null) {
+                model.declaredConstructors.mapNotNull { constructor ->
+                    constructor.parameterTypes.indexOf(interactor).takeIf { it >= 0 }?.let { constructor to it }
+                }
+            } else {
+                emptyList()
+            }
+            if (field == null && constructors.isEmpty()) {
+                ctx.logError("Shade blur: no blur interactor found on $name")
+                continue
+            }
+            for ((constructor, index) in constructors) {
+                ctx.module.hook(constructor).intercept { chain ->
+                    val result = chain.proceed()
+                    val state = blurState.invoke(chain.getArg(index))
+                    synchronized(stateLock) { states[chain.thisObject!!] = state }
+                    result
+                }
+            }
+            val enabled = model.getDeclaredMethod("isTransparencyEnabled")
+            var failureLogged = false
+            ctx.module.hook(enabled).intercept { chain ->
+                val result = chain.proceed()
+                if (result == true) return@intercept result
+                runCatching {
+                    val state = if (field != null) {
+                        blurState.invoke(field.get(chain.thisObject))
+                    } else {
+                        synchronized(stateLock) { states[chain.thisObject!!] }
+                    }
+                    if (supportsBlur(state)) true else result
+                }.onFailure {
+                    if (!failureLogged) {
+                        ctx.logError("Shade blur: could not read transparency state from $name", it)
+                        failureLogged = true
+                    }
+                }.getOrDefault(result)
+            }
+            ctx.log("Shade blur transparency gate hooked: $name")
+        }
+    }
+
+    /**
+     * The separate shade uses colors from OverlayShade.Colors instead of ShadeColors. Cap only
+     * their alpha: their original tint is retained, and opacity is reduced only while SF blur is
+     * supported.
+     */
+    private fun hookOverlayColors(ctx: HookContext) {
+        val colors = ctx.findClass("com.android.systemui.shade.ui.composable.OverlayShade\$Colors")
+        val composer = ctx.findClass("androidx.compose.runtime.Composer")
+        val bool = Boolean::class.javaPrimitiveType
+        val int = Int::class.javaPrimitiveType
+        val methods = listOf(
+            Triple("getScrimBackground", 28, 36),
+            Triple("panelBackground-XeAY9LY", 94, 105),
+            Triple("panelBackgroundOpaque-XeAY9LY", 38, 44),
+        )
+        val app = ctx.findClass("android.app.ActivityThread").getMethod("currentApplication")
+        for ((name, darkAlpha, lightAlpha) in methods) {
+            val method = when (name) {
+                "getScrimBackground" -> colors.getDeclaredMethod(name, composer, int)
+                else -> colors.getDeclaredMethod(name, bool, composer, int)
+            }
+            ctx.module.hook(method).intercept { chain ->
+                val result = chain.proceed()
+                if (result !is Long || (result and 0xFFFFFFFFL) != 0L) return@intercept result
+                val context = app.invoke(null) as? Context ?: return@intercept result
+                val windows = context.getSystemService(WindowManager::class.java)
+                if (windows?.isCrossWindowBlurEnabled != true) return@intercept result
+                val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES
+                val cap = if (dark) darkAlpha else lightAlpha
+                val alpha = ((result ushr 56) and 0xFF).toInt()
+                (result and 0x00FFFFFFFFFFFFFFL) or (minOf(alpha, cap).toLong() shl 56)
+            }
+        }
+        ctx.log("Shade blur translucent overlay colors hooked")
     }
 
     private fun hookShadeColors(ctx: HookContext) {
