@@ -32,14 +32,16 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Nothing's pop-up view; shell-posted notifications can't carry a content intent):
  *
  *     adb shell am broadcast -n io.github.kev1nweng.nothingkit/.debug.DebugPrefsReceiver \
- *         -a io.github.kev1nweng.nothingkit.POST_TEST_NOTIFICATION
+ *         -a io.github.kev1nweng.nothingkit.POST_TEST_NOTIFICATION [--ei id 2]
+ *
+ * (`id`, default 1: a re-post of the same id gets no new heads-up.)
  *
  * Result code: 0 ok, 1 bad arguments, 2 framework not connected.
  */
 class DebugPrefsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == POST_TEST_NOTIFICATION) {
-            postTestNotification(context)
+            postTestNotification(context, intent.getIntExtra("id", 1))
             return
         }
         if (intent.action == CLEAR_DEX_CACHE) {
@@ -60,7 +62,7 @@ class DebugPrefsReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun postTestNotification(context: Context) {
+    private fun postTestNotification(context: Context, id: Int) {
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
         nm.createNotificationChannel(
             android.app.NotificationChannel("debug_test", "Debug test", android.app.NotificationManager.IMPORTANCE_HIGH),
@@ -74,11 +76,11 @@ class DebugPrefsReceiver : BroadcastReceiver() {
         val n = android.app.Notification.Builder(context, "debug_test")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("NothingKit")
-            .setContentText("Test notification")
+            .setContentText("Test notification $id")
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { nm.notify(1, n) }.onFailure { Log.e(TAG, "notify failed", it); resultCode = 1 }
+        runCatching { nm.notify(id, n) }.onFailure { Log.e(TAG, "notify failed", it); resultCode = 1 }
     }
 
     private fun withService(block: (io.github.libxposed.service.XposedService) -> Unit) {
