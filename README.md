@@ -44,7 +44,7 @@ UI/UX improvements for Nothing OS 5.x, as an Xposed module built on the modern
 
 Every feature has its own switch, and every category has a master switch. Changes apply after
 the affected process restarts; the settings page has a "Restart scope" action in the top right
-(restarts System UI, the launcher and Settings; system framework features need a reboot). The **Scope** column lists what must be checked in Vector besides System UI.
+(restarts System UI, the launcher, Settings and IconGen if running; system framework features need a reboot). The **Scope** column lists what must be checked in Vector besides System UI.
 
 ### Lock screen
 
@@ -101,6 +101,7 @@ All of these need Nothing Launcher in the scope.
 | Smoother app animations | App open, swipe home, recents (including cards closing a gap) and the app drawer run easeOutExpo at your release speed, or the fluid windows' springs when those are on; under a swipe up from an app the home screen stays visible, and the small-window tip flies in and out | |
 | Blur for app transitions and recents | Opening and closing apps and entering recents blur the wallpaper and icons (AOSP depth blur) | |
 | Lighter launcher main thread | Skips work the launcher redoes on its main thread at each gesture and on every frame the home screen fades | |
+| Frosted app icons | Uses Nothing OS's frosted wallpaper backdrop behind home-screen and folder icons, with themed plates in app drawer and search ([adapted from NothingBlurIcons](https://github.com/Ak1o-T/NothingBlurIcons)) | Nothing Launcher and [Nothing IconGen](https://github.com/linuxct/nothing-icongen); disable standalone NothingBlurIcons first |
 | Frosted app drawer | A translucent app drawer over a blurred wallpaper, with translucent cards and search results | |
 | App drawer back gesture | No predictive-back shrink, a lighter pull-back when swiping home, and a quick easeOutExpo close | |
 | One-handed reach | Swipe up from the right edge of the home screen to pull the icons toward the bottom-right corner; slide onto one and lift to open it | |

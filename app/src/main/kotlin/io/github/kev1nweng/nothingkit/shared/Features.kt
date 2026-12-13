@@ -47,12 +47,13 @@ object Packages {
     const val SYSTEM_UI = "com.android.systemui"
     const val NOTHING_LAUNCHER = "com.nothing.launcher"
     const val SETTINGS = "com.android.settings"
+    const val ICON_GEN = "space.linuxct.nothing.icongen"
 
     /** system_server; the libxposed scope name of the system framework. */
     const val SYSTEM = "system"
 
     /** The scope's app processes, which the app's restart button kills (system_server needs a reboot). */
-    val APPS = listOf(SYSTEM_UI, NOTHING_LAUNCHER, SETTINGS)
+    val APPS = listOf(SYSTEM_UI, NOTHING_LAUNCHER, SETTINGS, ICON_GEN)
 
     /**
      * Target of hooks into input methods' processes (the framework's IME navigation bar runs
@@ -60,7 +61,7 @@ object Packages {
      * the user adds their own keyboard to the scope.
      */
     const val INPUT_METHODS = "@input_methods"
-    val NAMED = setOf(SYSTEM_UI, NOTHING_LAUNCHER, SETTINGS)
+    val NAMED = setOf(SYSTEM_UI, NOTHING_LAUNCHER, SETTINGS, ICON_GEN)
 }
 
 /** [Features.REFRESH_IDLE_TIMEOUT]: how long the screen stays at its high refresh rate after the last frame. */
@@ -223,6 +224,15 @@ object Features {
         title = R.string.feature_ime_hide_keyboard_button_title,
         summary = R.string.feature_ime_hide_keyboard_button_summary,
         targets = setOf(Packages.INPUT_METHODS),
+    )
+
+    val ICON_BLUR = Feature(
+        key = "icon_blur",
+        category = Category.LAUNCHER,
+        title = R.string.feature_icon_blur_title,
+        summary = R.string.feature_icon_blur_summary,
+        targets = setOf(Packages.NOTHING_LAUNCHER, Packages.ICON_GEN),
+        defaultEnabled = false,
     )
 
     val DRAWER_BLUR = Feature(
@@ -481,6 +491,7 @@ object Features {
         LAUNCHER_ANIM_EXPO,
         APP_TRANSITION_BLUR,
         LAUNCHER_GESTURE_LEAN,
+        ICON_BLUR,
         DRAWER_BLUR,
         DRAWER_BACK,
         THUMB_REACH,

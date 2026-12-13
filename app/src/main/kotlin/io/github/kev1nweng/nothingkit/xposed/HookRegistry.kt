@@ -93,6 +93,7 @@ object HookRegistry {
         VolumeDialogBlurHook,
         VolumeDialogExpoHook,
         ShadeBlurHook,
+        io.github.kev1nweng.nothingkit.xposed.hooks.launcher.IconBlurHook,
         DrawerBlurHook,
         DrawerBackHook,
         ThumbReachHook,
