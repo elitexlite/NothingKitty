@@ -161,7 +161,30 @@ internal object HomeLayer {
     }
 
     /** Whether [view]'s card is drawn by the layer, which sets its region (its window region is not drawn). */
-    fun drawnByLayer(view: View): Boolean = frost == 2 && underHome(view)
+    fun drawnByLayer(view: View): Boolean = frost == 2 && underHome(view) && !ghosted(view)
+
+    /**
+     * Whether [view] is drawn through a `GhostView`: a widget a launch / close flies from or to
+     * is hidden (transition visibility) and drawn by the window's `FloatingWidgetView`, fading in
+     * after a close lands. The layer skips it as hidden, so the window's region, which follows the
+     * ghost and its fade-in, is the one (counted as the layer's, it had no region until the widget
+     * was shown again ≈400 ms after the landing, then came on at full).
+     */
+    private fun ghosted(view: View): Boolean {
+        val field = ghostField ?: return false
+        var v: View? = view
+        while (v != null && v !== workspace && v !== hotseat) {
+            if (field.get(v) != null) return true
+            v = v.parent as? View
+        }
+        return false
+    }
+
+    private val ghostField: java.lang.reflect.Field? by lazy {
+        runCatching { View::class.java.getDeclaredField("mGhostView").apply { isAccessible = true } }
+            .onFailure { ctx.logError("Home layer: no View.mGhostView (widgets flying home get no blur on the layer's watch)", it) }
+            .getOrNull()
+    }
 
     /** The views the layer draws from (their own and their ancestors' alpha / visibility are skipped). */
     fun frostAlphaRoot(view: View): Boolean {
