@@ -45,6 +45,9 @@ object ShadeBlurHook : Hook {
     /** Notification scrim alpha with blur (AOSP: 0.5). */
     private const val NOTIFICATION_SCRIM_ALPHA = 0.5f
 
+    /** Window blur radius of a fully open shade. */
+    private const val MAX_SHADE_BLUR_PX = 165
+
     /** Shade panel alpha scale with blur: AOSP's ≈0.72 → ≈0.60. */
     private const val PANEL_ALPHA_SCALE = 0.83f
     private const val PANEL_FALLBACK_ALPHA = 0.60f
@@ -91,6 +94,8 @@ object ShadeBlurHook : Hook {
         ctx.module.hook(flag).intercept { true }
 
         runCatching { hookShadeColors(ctx) }.onFailure { ctx.logError("Shade blur: ShadeColors not restored", it) }
+        runCatching { hookShadeDepth(ctx) }
+            .onFailure { ctx.logError("Shade blur: depth gate not overridden", it) }
         runCatching { hookTransparencyGates(ctx) }
             .onFailure { ctx.logError("Shade blur: overlay transparency gates not enabled", it) }
         runCatching { hookOverlayColors(ctx) }
@@ -117,6 +122,40 @@ object ShadeBlurHook : Hook {
             app?.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled
         }.onFailure { ctx.logError("Shade blur: could not read cross-window blur state", it) }.getOrNull()
         ctx.log("Shade blur on; cross-window blur enabled=$blurEnabled; deoptimized $count methods")
+    }
+
+    /**
+     * Nothing drops the shade window's blur once an opaque shade covers the screen. Override that
+     * gate and scale the radius up to [MAX_SHADE_BLUR_PX].
+     * The depth-scaling approach is adapted from NothingGlass's Apache-2.0 ShadeDepthHooks.
+     */
+    private fun hookShadeDepth(ctx: HookContext) {
+        val depth = ctx.findClass("com.android.systemui.statusbar.NotificationShadeDepthController")
+        val blurUtils = depth.getDeclaredField("blurUtils").apply { isAccessible = true }
+        val supports = blurUtils.type.getMethod("supportsBlursOnWindows")
+        val maxRadius = blurUtils.type.getMethod("getMaxBlurRadius")
+        val opaque = depth.getDeclaredMethod("getNtOpaqueShadeCoversScreen")
+        val compute = depth.getDeclaredMethod("computeBlurAndZoomOut")
+        val pair = compute.returnType
+        val first = pair.getMethod("getFirst")
+        val second = pair.getMethod("getSecond")
+        val newPair = pair.getConstructor(Any::class.java, Any::class.java)
+
+        ctx.module.hook(opaque).intercept { chain ->
+            val result = chain.proceed()
+            if (result == true && supports.invoke(blurUtils.get(chain.thisObject)) == true) false else result
+        }
+        ctx.module.hook(compute).intercept { chain ->
+            val stock = chain.proceed() ?: return@intercept null
+            val radius = first.invoke(stock) as Int
+            val max = maxRadius.invoke(blurUtils.get(chain.thisObject)) as Float
+            if (radius <= 0 || max <= 0f) return@intercept stock
+            val boosted = maxOf(radius, minOf(MAX_SHADE_BLUR_PX, (radius * MAX_SHADE_BLUR_PX / max).toInt()))
+            newPair.newInstance(boosted, second.invoke(stock))
+        }
+        // The class has callers that may have inlined the gate.
+        for (method in depth.declaredMethods) runCatching { ctx.deoptimize(method) }
+        ctx.log("Shade depth blur capped at $MAX_SHADE_BLUR_PX px")
     }
 
     /**

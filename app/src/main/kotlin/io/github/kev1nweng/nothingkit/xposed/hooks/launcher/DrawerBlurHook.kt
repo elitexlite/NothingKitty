@@ -21,8 +21,8 @@ import io.github.kev1nweng.nothingkit.xposed.util.GlassRim
  * Frosted app drawer, layered like [io.github.kev1nweng.nothingkit.xposed.hooks.systemui.ShadeBlurHook]:
  * the drawer's backdrop is the translucent back layer (≈60%, the QS panel's level) over a blurred
  * wallpaper, and its cards (category folders, prediction row, search results) are the content
- * layer. Cards hold icons, which separate themselves, so they get a light 45% tint; the search
- * pill holds text and gets the notification area's 80%.
+ * layer. Cards hold icons, which separate themselves, so they get a light 45% tint, and so does
+ * the search pill.
  *
  * - Launcher3's `BaseDepthControllerImpl` blurs the wallpaper behind the launcher window by state
  *   depth, but Nothing gates it off with a constant (`q9.a.c()`, also read by
@@ -50,7 +50,7 @@ object DrawerBlurHook : Hook {
 
     private const val BACKDROP_ALPHA = 0.6f
     private const val CARD_ALPHA = 0.45f
-    private const val SEARCH_ALPHA = 0.8f
+    private const val SEARCH_ALPHA = CARD_ALPHA
     private const val HIGHLIGHT_ALPHA = CARD_ALPHA
     private const val ALL_APPS_DEPTH = 0.6f
     private const val MASK_GAP_DP = 8
