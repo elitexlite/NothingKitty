@@ -56,7 +56,7 @@
     <string name="feature_launcher_fluid_window_title">流体应用窗口（iOS 26）</string>
     <string name="feature_launcher_fluid_window_summary">打开和关闭应用时，窗口改由可打断的弹簧驱动，参数取自 iOS 26：上滑回桌面带上手指的速度，飞回途中再点图标会顺势折返而不停顿。安装 ksu-rackdefocus 模块后，窗口会像 iOS 的 genie 一样收进图标；同时开启应用动画和应用开闭模糊时，桌面在应用后方像 iOS 一样压暗</string>
     <string name="feature_aod_wake_lean_title">精简息屏唤醒开销</string>
-    <string name="feature_aod_wake_lean_summary">把息屏唤醒头几帧里系统界面主线程上的工作挪走：息屏时钟遮罩的缓冲改在后台线程释放，景深壁纸不再在唤醒动画的每一步为调试日志生成调用栈</string>
+    <string name="feature_aod_wake_lean_summary">把息屏唤醒头几帧里系统界面主线程上的工作挪走：息屏时钟遮罩的缓冲改在后台线程释放，景深壁纸不再在唤醒动画的每一步为调试日志生成调用栈；系统界面 Looper 每条消息的兼容性检查不再重复上报，状态栏每次布局时的调试巡检跳过</string>
     <string name="feature_launcher_gesture_lean_title">精简桌面主线程开销</string>
     <string name="feature_launcher_gesture_lean_summary">去掉桌面主线程上反复做的工作：每次导航手势开始时只为写日志而生成的调用栈、每次重新读取的窗口圆角，以及桌面淡入淡出时 AI 小组件每帧的重绘请求和调试日志</string>
     <string name="feature_back_gesture_aosp_style_title">返回手势 AOSP 样式</string>

@@ -2,6 +2,7 @@ package io.github.kev1nweng.nothingkit.xposed.hooks.systemui
 
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.view.Surface
 import android.view.SurfaceControl
 import android.view.View
@@ -22,6 +23,13 @@ import io.github.kev1nweng.nothingkit.xposed.HookContext
  *   `Debug.getCallers(5)` (a full stack trace) on every alpha change, i.e. on every step of the
  *   AOD → lockscreen transition, whether or not the message is logged: ≈1.7 ms per wake. The
  *   view's own `View.setAlpha` is called instead.
+ * - `Looper.isLooperClearsThreadInterruptedEnabled`, asked by `Looper.loopOnce` after every message
+ *   (Android 17), is a full `CompatChanges.isChangeEnabled`: a `getuid` syscall, the change
+ *   reporter's `Log.isLoggable` and a synchronized set insert: ≈2.4 ms of a wake's first 150 ms,
+ *   and the same share of every busy moment. The report (made once already) is taken off it.
+ * - `NTStatusIconShowHideController.ntAuditBlankReservations`, run from every layout of a status
+ *   icon container, audits every controller's slots and formats a probe snapshot string (debug
+ *   diagnostics read only by dumps): ≈0.7 ms in the wake's first layout. Skipped.
  */
 object AodWakeLeanHook : Hook {
     override val feature = Features.AOD_WAKE_LEAN
@@ -33,6 +41,45 @@ object AodWakeLeanHook : Hook {
     override fun install(ctx: HookContext) {
         hookCoverRelease(ctx)
         hookDepthEffectAlpha(ctx)
+        hookLooperCompat(ctx)
+        hookStatusIconAudit(ctx)
+    }
+
+    /**
+     * The check's cost is the change reporter's, not the answer: SystemUI's `AppCompatCallbacks` lists
+     * the Looper change as loggable (or logs every check to statsd), so each check also takes the
+     * uid, asks `Log.isLoggable` and inserts into a synchronized set to dedupe a report already made.
+     * Hooking the check costs as much again (Vector's callback per message), so the reporter is
+     * taken off it once instead: the answer still comes from the same lists and target SDK.
+     */
+    private fun hookLooperCompat(ctx: HookContext) {
+        runCatching {
+            val compat = Class.forName("android.compat.Compatibility")
+            val callbacks = compat.getDeclaredField("sCallbacks").apply { isAccessible = true }.get(null)
+                ?: error("no compat callbacks")
+            val cls = callbacks.javaClass
+            if (cls.name != "android.app.AppCompatCallbacks") error("compat callbacks are ${cls.name}")
+            val changeId = Looper::class.java.getDeclaredField("LOOPER_CLEARS_THREAD_INTERRUPTED")
+                .apply { isAccessible = true }.getLong(null)
+            val statsd = cls.getDeclaredField("mLogChangeChecksToStatsD").apply { isAccessible = true }
+            val loggable = cls.getDeclaredField("mLoggableChanges").apply { isAccessible = true }
+            val wasStatsd = statsd.getBoolean(callbacks)
+            val list = loggable.get(callbacks) as LongArray?
+            val listed = list != null && java.util.Arrays.binarySearch(list, changeId) >= 0
+            if (wasStatsd) statsd.setBoolean(callbacks, false)
+            if (listed) loggable.set(callbacks, list!!.filter { it != changeId }.toLongArray())
+            ctx.log("Looper compat check unreported (statsd per check: $wasStatsd, listed loggable: $listed)")
+        }.onFailure { ctx.logError("Looper compat check stays reported", it) }
+    }
+
+    private fun hookStatusIconAudit(ctx: HookContext) {
+        val audit = ctx.findClassOrNull("com.nothing.systemui.statusbar.phone.NTStatusIconShowHideController")
+            ?.declaredMethods?.singleOrNull { it.name == "ntAuditBlankReservations" && it.parameterCount == 0 }
+        if (audit == null) {
+            ctx.logError("NTStatusIconShowHideController.ntAuditBlankReservations not found; status icon audit stays")
+            return
+        }
+        ctx.module.hook(audit).intercept { null }
     }
 
     private fun hookCoverRelease(ctx: HookContext) {
