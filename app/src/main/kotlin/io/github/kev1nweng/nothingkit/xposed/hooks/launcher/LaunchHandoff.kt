@@ -99,6 +99,11 @@ internal object LaunchHandoff {
         // The blend runs on its own clock: f (linear) is time over our duration.
         ctx.module.hook(helper.getMethod("getDuration")).intercept { LauncherAnimExpoHook.DURATION_MS }
 
+        smoothCorner = simulator.getDeclaredField("mSmoothAnimCornerRadius").apply { isAccessible = true }
+        smoothScale = simulator.getDeclaredField("mSmoothAnimWindowScale").apply { isAccessible = true }
+        currentCorner = simulator.getMethod("getCurrentCornerRadius")
+        dataCorner = dataClass.getMethod("getCornerRadius")
+
         val m = Matrix()
         ctx.module.hook(simulator.getMethod("needAnimation", Float::class.javaPrimitiveType)).intercept { chain ->
             val data = dataField.get(chain.thisObject) ?: return@intercept chain.proceed()
@@ -130,10 +135,40 @@ internal object LaunchHandoff {
             FluidWindowHook.seamProgress(p)
             val args = chain.args.toTypedArray()
             args[0] = p
+            val sim = chain.thisObject
+            // The host's own value back, so its "nothing changed" test (which ends the blend) holds.
+            synchronized(stockCorner) { stockCorner[sim] }?.takeIf { it.first === data }?.let { runCatching { smoothCorner.setFloat(sim, it.second) } }
             val result = chain.proceed(args)
+            runCatching { fixCorner(sim, data, p) }.onFailure { ctx.logError("Launch handoff corner unavailable", it) }
             if (f >= 1f) synchronized(handoffs) { handoffs.remove(data) }
             result
         }
+    }
+
+    private lateinit var smoothCorner: java.lang.reflect.Field
+    private lateinit var smoothScale: java.lang.reflect.Field
+    private lateinit var currentCorner: java.lang.reflect.Method
+    private lateinit var dataCorner: java.lang.reflect.Method
+
+    /** The host's blended corner per simulator, while ours is on it. */
+    private val stockCorner = WeakHashMap<Any, Pair<Any, Float>>()
+
+    /**
+     * While it blends, the host draws the corner as `mSmoothAnimCornerRadius / mSmoothAnimWindowScale`
+     * (the launch's scale at the snapshot) but blends that radius from the snapshot's toward the
+     * gesture's own (`getCurrentCornerRadius`), which it draws undivided once the blend ends: at
+     * the end the corner was the gesture's / the launch's scale, and the first still frame cleared
+     * the blend and cut it to the gesture's (160 → 131 layer px after a launch cut at 0.815; the
+     * card's corners snapped in the hold into recents). Blended in drawn terms: from the snapshot's
+     * drawn corner to the gesture's.
+     */
+    private fun fixCorner(sim: Any, data: Any, p: Float) {
+        val stock = smoothCorner.getFloat(sim)
+        val ws = smoothScale.getFloat(sim).takeIf { it > 0f } ?: return
+        val from = dataCorner.invoke(data) as Float
+        val to = (currentCorner.invoke(sim) as Float) * ws
+        synchronized(stockCorner) { stockCorner[sim] = data to stock }
+        smoothCorner.setFloat(sim, from + (to - from) * p)
     }
 
     private fun recordLayers(ctx: HookContext) {

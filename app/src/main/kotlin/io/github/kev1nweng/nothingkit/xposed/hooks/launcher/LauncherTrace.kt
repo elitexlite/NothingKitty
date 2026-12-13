@@ -264,7 +264,7 @@ internal object LauncherTrace {
         }.onFailure { ctx.logError("TRACE surface writes", it) }
     }
 
-    /** Flag `g`: every stretch (genie), matrix and crop the launcher puts on a task / leash / icon layer. */
+    /** Flag `g`: every stretch (genie), matrix, crop and corner radius the launcher puts on a task / leash / icon layer. */
     private fun installGenieWrites(ctx: HookContext) {
         runCatching {
             val t = android.view.SurfaceControl.Transaction::class.java
@@ -283,6 +283,10 @@ internal object LauncherTrace {
             }
             ctx.module.hook(t.getMethod("setMatrix", sc, f, f, f, f)).intercept { chain ->
                 name(chain.getArg(0))?.let { n -> log { "GW matrix $n ${chain.getArg(1)} ${chain.getArg(4)} t@${System.identityHashCode(chain.thisObject)}" } }
+                chain.proceed()
+            }
+            ctx.module.hook(t.getMethod("setCornerRadius", sc, f)).intercept { chain ->
+                name(chain.getArg(0))?.let { n -> log { "GW corner $n ${chain.getArg(1)} t@${System.identityHashCode(chain.thisObject)}" } }
                 chain.proceed()
             }
             ctx.module.hook(t.getMethod("setWindowCrop", sc, android.graphics.Rect::class.java)).intercept { chain ->
