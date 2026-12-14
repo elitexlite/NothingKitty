@@ -52,6 +52,8 @@ object AodWakeLeanHook : Hook {
      * Hooking the check costs as much again (Vector's callback per message), so the reporter is
      * taken off it once instead: the answer still comes from the same lists and target SDK.
      */
+    // Runs in SystemUI, where the framework lifts the hidden-API checks for the module.
+    @android.annotation.SuppressLint("BlockedPrivateApi")
     private fun hookLooperCompat(ctx: HookContext) {
         runCatching {
             val compat = Class.forName("android.compat.Compatibility")

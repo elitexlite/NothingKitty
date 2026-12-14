@@ -664,9 +664,12 @@ internal object HomeLayer {
     private val updateBoundsLayer by lazy {
         vriClass.getDeclaredMethod("updateAndGetBoundsLayer", SurfaceControl.Transaction::class.java).apply { isAccessible = true }
     }
-    private val updateRelativeZ by lazy {
+    private val updateRelativeZ by lazy { updateRelativeZMethod() }
+
+    // Runs in the launcher, where the framework lifts the hidden-API checks for the module.
+    @android.annotation.SuppressLint("BlockedPrivateApi")
+    private fun updateRelativeZMethod() =
         android.view.SurfaceView::class.java.getDeclaredMethod("updateRelativeZ", SurfaceControl.Transaction::class.java).apply { isAccessible = true }
-    }
 
     /**
      * The views the layer draws: each on-screen page's children and the hotseat's, with their

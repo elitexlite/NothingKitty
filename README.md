@@ -21,7 +21,7 @@ UI/UX improvements for Nothing OS 5.x, as an Xposed module built on the modern
 
 <p align="center">
   <img src="docs/screenshots/06-lockscreen.jpg" height="400" alt="lockscreen">
-  <img src="docs/screenshots/04-home-lucent-headsup.jpg" height="400" alt="home-lucent-headsup">
+  <img src="docs/screenshots/04-home-lucent.jpg" height="400" alt="home-lucent">
   <img src="docs/screenshots/03-qqs-brightness.jpg" height="400" alt="qqs-brightness">
   <img src="docs/screenshots/05-aosp-quick-settings.jpg" height="400" alt="aosp-quick-settings">
 </p>
@@ -36,6 +36,15 @@ UI/UX improvements for Nothing OS 5.x, as an Xposed module built on the modern
   <img src="docs/screenshots/02-category.jpg" height="400" alt="category">
   <img src="docs/screenshots/12-aosp-sounds.jpg" height="400" alt="aosp-sounds">
   <img src="docs/screenshots/11-sarasa-font.jpg" height="400" alt="sarasa-font">
+</p>
+<p align="center">
+  <img src="docs/screenshots/13-thumb-reach.jpg" height="400" alt="thumb-reach">
+  <img src="docs/screenshots/14-pinyin-search.jpg" height="400" alt="pinyin-search">
+  <img src="docs/screenshots/15-hide-keyboard.jpg" height="400" alt="hide-keyboard">
+  <img src="docs/screenshots/16-dual-wallpaper.jpg" height="400" alt="dual-wallpaper">
+</p>
+<p align="center">
+  <img src="docs/screenshots/17-landscape-qs.jpg" height="400" alt="landscape-qs">
 </p>
 
 ## Features
