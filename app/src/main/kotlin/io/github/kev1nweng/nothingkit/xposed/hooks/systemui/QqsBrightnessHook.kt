@@ -414,6 +414,8 @@ object QqsBrightnessHook : Hook {
             // Tile is a ContentScope extension: the receiver takes no default-mask bit, so the
             // modifier (parameter 7) is bit 6.
             val mask = args[15] as Int
+            // A restart passes the modifier it got last time: ours is in it already.
+            if (mask and (1 shl 6) == 0 && io.github.kev1nweng.nothingkit.xposed.util.ModifierChain.contains(args[7], ours)) return@intercept chain.proceed()
             args[7] = if (args[7] == null || mask and (1 shl 6) != 0) ours else then.invoke(args[7], ours)
             args[15] = mask and (1 shl 6).inv()
             chain.proceed(args)
