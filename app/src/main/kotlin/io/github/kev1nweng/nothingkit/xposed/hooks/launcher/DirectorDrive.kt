@@ -106,6 +106,7 @@ internal object DirectorDrive {
         runCatching { releaseLiveTile() }
         runCatching { CardsPose.release() }
         runCatching { CardsContinuity.release() }
+        runCatching { RecentsFade.release() }
         runCatching { WindowModeTip.drive(0f, false) }
         runCatching { HomeDim.clear() }
         runCatching { LauncherBlurGate.reapply() }
@@ -141,6 +142,7 @@ internal object DirectorDrive {
         runCatching { CardsPose.install(ctx) }.onFailure { ctx.logError("Recents cards keep the host's pose (no rise, no smoothing)", it) }
         runCatching { CardsContinuity.install(ctx) }.onFailure { ctx.logError("Recents cards drawn where the host puts them (no continuity)", it) }
         runCatching { ThumbnailHold.install(ctx) }.onFailure { ctx.logError("Recents thumbnails clear as the host binds them", it) }
+        runCatching { RecentsFade.install(ctx) }.onFailure { ctx.logError("Recents hidden as the host sets it", it) }
         runCatching { SwipeRubberBand.install(ctx) }.onFailure { ctx.logError("Swipe past overview keeps AOSP's resistance", it) }
         runCatching { OverviewResistRelease.install(ctx) }.onFailure { ctx.logError("Recents release keeps the host's curve", it) }
         @Suppress("UNCHECKED_CAST")
