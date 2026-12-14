@@ -147,6 +147,7 @@ internal object DirectorDrive {
         runCatching { ThumbnailHold.install(ctx) }.onFailure { ctx.logError("Recents thumbnails clear as the host binds them", it) }
         runCatching { RecentsFade.install(ctx) }.onFailure { ctx.logError("Recents hidden as the host sets it", it) }
         runCatching { RecentsScrollHold.install(ctx) }.onFailure { ctx.logError("Gesture window placed from a stale page layout", it) }
+        runCatching { HomeQuickSwitchFade.install(ctx) }.onFailure { ctx.logError("Quick switch from home keeps the host's fade", it) }
         runCatching { SwipeRubberBand.install(ctx) }.onFailure { ctx.logError("Swipe past overview keeps AOSP's resistance", it) }
         runCatching { OverviewResistRelease.install(ctx) }.onFailure { ctx.logError("Recents release keeps the host's curve", it) }
         @Suppress("UNCHECKED_CAST")
@@ -293,7 +294,9 @@ internal object DirectorDrive {
     fun blurFor(host: Float): Float {
         hostBlur = host
         val d = home.director.demand
-        if (on && !home.ownsBlur && !blurOut.isNaN() && kotlin.math.abs(host - blurOut) > BLUR_JUMP && d != HomeDemand.HOLD && !LauncherBlurGate.hostState) {
+        if (on && !home.ownsBlur && !blurOut.isNaN() && kotlin.math.abs(host - blurOut) > BLUR_JUMP && d != HomeDemand.HOLD && !LauncherBlurGate.hostState &&
+            !HomeQuickSwitchFade.scrubbing
+        ) {
             val from = blurOut
             home.claimBlur(from.toDouble())
             appliedBlur = from
