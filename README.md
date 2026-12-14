@@ -11,6 +11,11 @@ UI/UX improvements for Nothing OS 5.x, as an Xposed module built on the modern
 > Built and tested on Nothing Phone (3) with Nothing OS 5.0 (Android 17). Other Nothing / CMF
 > phones and builds may only partly work.
 
+> **Nothing Phone (3a):** the stock firmware turns window blur off
+> (`ro.surface_flinger.supports_background_blur=0`), so frosted surfaces show as flat see-through.
+> Tap **Enable blur** on the app's home page, or flash [`ksu-window-blur`](ksu-window-blur/), then
+> reboot. Not yet verified on a Phone (3a).
+
 - [Screenshots](#screenshots)
 - [Features](#features)
 - [Requirements](#requirements)
@@ -182,6 +187,7 @@ Optional; each one goes with a feature. KernelSU 3.x needs a metamodule (for exa
 | [`ksu-aosp-sounds`](ksu-aosp-sounds/) | "Use AOSP sounds" | Also adds AOSP ringtones, notification sounds and alarms |
 | [`ksu-sarasa-font`](ksu-sarasa-font/) | Custom system fonts | Reboot after choosing a font |
 | [`ksu-rackdefocus`](ksu-rackdefocus/) | All blur, fluid app windows' genie | Replaces SurfaceFlinger's window blur with a lens-defocus blur and adds the shader that draws the app window's genie, by patching the phone's own SurfaceFlinger. A prebuilt zip only matches the firmware it was built for; build your own with `build.sh` |
+| [`ksu-window-blur`](ksu-window-blur/) | All blur on phones that ship it off, such as Phone (3a) | Only sets system properties. Reboot after installing |
 
 ## Build
 

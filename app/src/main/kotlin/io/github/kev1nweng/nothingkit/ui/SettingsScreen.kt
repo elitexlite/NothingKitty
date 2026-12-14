@@ -2,6 +2,7 @@ package io.github.kev1nweng.nothingkit.ui
 
 import android.content.SharedPreferences
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,58 @@ fun HomeScreen(
     HomePage(service, store, sections.keys.toList(), sections, analysis, onAnalyze, onOpen)
 }
 
+/** The gear tab: everything adjustable about the floating bar. */
+@Composable
+fun AppSettingsScreen(style: BarStyle, onStyle: (BarStyle) -> Unit) {
+    SettingsScaffold(title = stringResource(R.string.app_settings_title), onBack = null) {
+        item {
+            Text(
+                stringResource(R.string.bar_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+        segmented(barSettings) { setting, shape -> BarSlider(setting, style, onStyle, shape) }
+        item {
+            TextButton(onClick = { onStyle(BarStyle()) }, modifier = Modifier.padding(top = 8.dp)) {
+                Text(stringResource(R.string.bar_reset))
+            }
+        }
+    }
+}
+
+private class BarSetting(
+    @param:StringRes val label: Int,
+    val range: ClosedFloatingPointRange<Float>,
+    val get: (BarStyle) -> Float,
+    val set: (BarStyle, Float) -> BarStyle,
+    val format: (Float) -> String = { "${(it * 100).roundToInt()}%" },
+)
+
+private val barSettings = listOf(
+    BarSetting(R.string.bar_blur, 0f..40f, { it.blur }, { s, v -> s.copy(blur = v) }) { "${it.roundToInt()} dp" },
+    BarSetting(R.string.bar_tint, 0f..1f, { it.tint }, { s, v -> s.copy(tint = v) }),
+    BarSetting(R.string.bar_magnify, 0f..0.3f, { it.magnify }, { s, v -> s.copy(magnify = v) }),
+    BarSetting(R.string.bar_bend, 0f..0.6f, { it.bend }, { s, v -> s.copy(bend = v) }),
+    BarSetting(R.string.bar_fringe, 0f..1f, { it.fringe }, { s, v -> s.copy(fringe = v) }),
+    BarSetting(R.string.bar_size, 0.8f..1.4f, { it.size }, { s, v -> s.copy(size = v) }),
+)
+
+@Composable
+private fun BarSlider(setting: BarSetting, style: BarStyle, onStyle: (BarStyle) -> Unit, shape: RoundedCornerShape) {
+    val value = setting.get(style)
+    Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(setting.label), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(setting.format(value), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            Slider(value = value, onValueChange = { onStyle(setting.set(style, it)) }, valueRange = setting.range)
+        }
+    }
+}
+
 @Composable
 fun CategoryScreen(service: XposedService?, category: Category, onBack: () -> Unit) {
     val store = rememberStore(service)
@@ -157,6 +210,7 @@ private fun HomePage(
 ) {
     SettingsScaffold(title = "NothingKit", onBack = null) {
         item { StatusCard(service) }
+        item { WindowBlurCard() }
         item { Box(Modifier.height(8.dp)) }
         if (analysis != null) {
             item { AnalysisRow(analysis, onAnalyze) }
@@ -208,6 +262,8 @@ private fun SettingsScaffold(title: String, onBack: (() -> Unit)?, content: Lazy
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    // Top-level pages (no back arrow) have the floating bar over their bottom.
+    val barSpace = if (onBack == null) 96.dp else 0.dp
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -231,13 +287,13 @@ private fun SettingsScaffold(title: String, onBack: (() -> Unit)?, content: Lazy
                 scrollBehavior = scrollBehavior,
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = barSpace)) },
     ) { padding ->
         LazyColumn(
             contentPadding = PaddingValues(
                 start = 16.dp, end = 16.dp,
                 top = padding.calculateTopPadding(),
-                bottom = padding.calculateBottomPadding() + 24.dp,
+                bottom = padding.calculateBottomPadding() + 24.dp + barSpace,
             ),
             content = content,
         )

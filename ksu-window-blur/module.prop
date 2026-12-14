@@ -1,0 +1,6 @@
+id=nothingkit_window_blur
+name=NothingKit window blur
+version=1
+versionCode=1
+author=NothingKitty
+description=Turns on system window blur (frosted glass) on phones that ship it off, such as Phone (3a)

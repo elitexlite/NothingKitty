@@ -2,9 +2,11 @@ package io.github.kev1nweng.nothingkit.ui
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -16,9 +18,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.kev1nweng.nothingkit.R
@@ -66,11 +70,28 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         val summary = remember(prefs, summaryTick) { prefs?.let { DexInit.summary(this@MainActivity, it) } }
-                        HomeScreen(
-                            service,
-                            analysis = summary,
-                            onAnalyze = { initReason = R.string.init_reason_manual },
-                        ) { startActivity(CategoryActivity.intent(this@MainActivity, it)) }
+                        // The floating bar's two tabs: this menu and the app's own settings.
+                        val barPrefs = remember { getSharedPreferences("app_ui", MODE_PRIVATE) }
+                        var style by remember { mutableStateOf(BarStyle.load(barPrefs)) }
+                        val restyle: (BarStyle) -> Unit = { style = it; it.save(barPrefs) }
+                        var tab by rememberSaveable { mutableIntStateOf(0) }
+                        val pages = rememberSaveableStateHolder()
+                        BackHandler(enabled = tab != 0) { tab = 0 }
+                        GlassHost(style, tab, onTab = { tab = it }, onMove = { x, y -> restyle(style.copy(x = x, y = y)) }) {
+                            Crossfade(tab, label = "tab") { page ->
+                                pages.SaveableStateProvider(page) {
+                                    if (page == 0) {
+                                        HomeScreen(
+                                            service,
+                                            analysis = summary,
+                                            onAnalyze = { initReason = R.string.init_reason_manual },
+                                        ) { startActivity(CategoryActivity.intent(this@MainActivity, it)) }
+                                    } else {
+                                        AppSettingsScreen(style, restyle)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

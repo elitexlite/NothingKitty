@@ -8,6 +8,11 @@
 
 > 在 Nothing Phone (3) / Nothing OS 5.0（Android 17）上开发和测试。其他 Nothing / CMF 机型或版本可能只有部分功能可用。
 
+> **Nothing Phone (3a)：**原厂固件关闭了窗口模糊
+> （`ro.surface_flinger.supports_background_blur=0`），毛玻璃表面只会显示为普通半透明。
+> 在应用主页点“开启模糊”，或刷入 [`ksu-window-blur`](ksu-window-blur/)，然后重启。
+> 尚未在 Phone (3a) 上实机验证。
+
 - [截图](#截图)
 - [功能](#功能)
 - [要求](#要求)
@@ -170,6 +175,7 @@ AOSP 快捷设置。通知栏透明需开启“毛玻璃通知栏”；“通知
 | [`ksu-aosp-sounds`](ksu-aosp-sounds/) | “使用 AOSP 音效” | 同时加入 AOSP 的铃声、通知音和闹钟 |
 | [`ksu-sarasa-font`](ksu-sarasa-font/) | 自定义系统字体 | 选中字体后需重启 |
 | [`ksu-rackdefocus`](ksu-rackdefocus/) | 所有模糊效果、流体窗口的 genie | 通过修补手机自己的 SurfaceFlinger，把系统窗口模糊换成镜头散焦风格，并加入绘制应用窗口 genie 变形的着色器。预构建的 zip 只适用于构建时的固件，其他固件请用 `build.sh` 自行构建 |
+| [`ksu-window-blur`](ksu-window-blur/) | 出厂关闭模糊的手机（如 Phone (3a)）上的所有模糊效果 | 只设置系统属性，安装后需重启 |
 
 ## 构建
 

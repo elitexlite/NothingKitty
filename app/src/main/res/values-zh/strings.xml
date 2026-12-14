@@ -186,4 +186,20 @@
     <string name="motion_recorder_widget_failed">保存失败</string>
     <string name="feature_glass_corner_radius_title">屏幕圆角对齐玻璃</string>
     <string name="feature_glass_corner_radius_summary">部分机型系统配置的屏幕圆角比玻璃实际的小（Phone (3)：配置 115 像素，实测 127 像素），窗口离开屏幕边缘时拐角处缝隙不均匀。在已有实测数据的机型上全局改用实测值。需要重启手机</string>
+    <string name="nav_home">主页</string>
+    <string name="app_settings_title">设置</string>
+    <string name="bar_hint">悬浮栏。可拖到任意位置，拖动时变成玻璃透镜。</string>
+    <string name="bar_blur">磨砂模糊</string>
+    <string name="bar_tint">磨砂底色</string>
+    <string name="bar_magnify">透镜放大</string>
+    <string name="bar_bend">透镜边缘折射</string>
+    <string name="bar_fringe">透镜色散</string>
+    <string name="bar_size">悬浮栏大小</string>
+    <string name="bar_reset">重置悬浮栏</string>
+    <string name="window_blur_off_title">窗口模糊未开启</string>
+    <string name="window_blur_off_summary">毛玻璃表面只会显示为普通半透明。Phone (3a) 出厂关闭了模糊。开启会安装一个小型 root 模块（可随时在 root 管理器中移除），然后请重启手机。</string>
+    <string name="window_blur_paused_summary">系统暂停了模糊。请检查省电模式、手机温度，以及开发者选项中的“允许窗口级模糊”。</string>
+    <string name="window_blur_enable">开启模糊</string>
+    <string name="window_blur_installed">已安装，请重启手机。</string>
+    <string name="window_blur_failed">失败。请授予 NothingKit root 权限后重试。</string>
 </resources>

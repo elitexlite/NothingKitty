@@ -187,4 +187,20 @@
     <string name="motion_recorder_widget_failed">Could not save</string>
     <string name="feature_glass_corner_radius_title">Screen corners at the glass\'s radius</string>
     <string name="feature_glass_corner_radius_summary">The system\'s configured screen corner radius is smaller than the glass on some phones (Phone (3): 115 px configured, 127 px measured), so windows leaving the screen\'s edges showed uneven gaps in the corners. Uses the measured radius system-wide where one is known. Needs a reboot</string>
+    <string name="nav_home">Home</string>
+    <string name="app_settings_title">Settings</string>
+    <string name="bar_hint">The floating bar. Drag it anywhere; while you drag, it turns into a glass lens.</string>
+    <string name="bar_blur">Frost blur</string>
+    <string name="bar_tint">Frost tint</string>
+    <string name="bar_magnify">Lens magnification</string>
+    <string name="bar_bend">Lens edge bending</string>
+    <string name="bar_fringe">Lens color fringe</string>
+    <string name="bar_size">Bar size</string>
+    <string name="bar_reset">Reset bar</string>
+    <string name="window_blur_off_title">Window blur is off</string>
+    <string name="window_blur_off_summary">Frosted surfaces show as flat see-through. Phone (3a) ships with blur off. Enabling installs a small root module (remove it in your root manager any time); then reboot.</string>
+    <string name="window_blur_paused_summary">The system has paused blur. Check battery saver, phone temperature, and Developer options → Allow window-level blurs.</string>
+    <string name="window_blur_enable">Enable blur</string>
+    <string name="window_blur_installed">Installed. Reboot the phone.</string>
+    <string name="window_blur_failed">Failed. Grant root to NothingKit and try again.</string>
 </resources>
