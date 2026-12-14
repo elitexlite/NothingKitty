@@ -16,7 +16,7 @@ import random
 import re
 import sys
 
-APPS = "com.nothing.launcher,com.amazon.mShop,com.android.chrome,com.zhihu.android,com.google.android.apps.maps"
+APPS = "com.nothing.launcher,com.amazon.mShop,com.android.chrome,com.zhihu.android,com.google.android.apps.maps,com.pinterest"
 ICONS = [(1052, 872), (768, 872), (772, 2360)]  # Amazon, Zhihu, Chrome on the home screen
 
 # name, weight, builder(rng) → script lines

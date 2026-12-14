@@ -311,6 +311,9 @@ class Home(val director: Director, val journal: Journal? = null) {
      * a 15° test on the displacement from the down point with no hysteresis, so a finger starting
      * off the level turns it on for 5–40 ms (76 such flips measured, none longer); acted on at once,
      * each hid the icons and let the cards in for a frame.
+    /** A quick switch the core acts on now (held [QUICK_SWITCH_HOLD_NANOS], or released to a task): the icons are hidden. */
+    fun quickSwitching(): Boolean = quickSwitch(director.demand)
+
      */
     private fun quickSwitchHeld(): Boolean {
         val since = director.likelyNewTaskSince

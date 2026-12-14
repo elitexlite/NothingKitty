@@ -286,6 +286,14 @@ internal object LauncherTrace {
                 name(chain.getArg(0))?.let { n -> log { "GW matrix $n ${chain.getArg(1)} ${chain.getArg(4)} t@${System.identityHashCode(chain.thisObject)}" } }
                 chain.proceed()
             }
+            ctx.module.hook(t.getMethod("setPosition", sc, f, f)).intercept { chain ->
+                name(chain.getArg(0))?.let { n -> log { "GW pos $n ${chain.getArg(1)} ${chain.getArg(2)} t@${System.identityHashCode(chain.thisObject)}" } }
+                chain.proceed()
+            }
+            ctx.module.hook(t.getMethod("setAlpha", sc, f)).intercept { chain ->
+                name(chain.getArg(0))?.let { n -> log { "GW alpha $n ${chain.getArg(1)} t@${System.identityHashCode(chain.thisObject)}" } }
+                chain.proceed()
+            }
             ctx.module.hook(t.getMethod("setCornerRadius", sc, f)).intercept { chain ->
                 name(chain.getArg(0))?.let { n -> log { "GW corner $n ${chain.getArg(1)} t@${System.identityHashCode(chain.thisObject)}" } }
                 chain.proceed()

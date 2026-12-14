@@ -405,7 +405,10 @@ internal object HomeLayer {
         }
         val px = x + ws.pivotX
         val py = y + ws.pivotY
-        val a = followAlpha(if (shown) 1f - 0.4f * DirectorDrive.cardsShown() else 1f, shown)
+        // A quick switch hides the icons (the core's HomeAlpha): the blur is under the live tile
+        // alone then, and the layer showed them sharp between the cards.
+        val goal = if (!shown) 1f else if (DirectorDrive.quickSwitching()) 0f else 1f - 0.4f * DirectorDrive.cardsShown()
+        val a = followAlpha(goal, shown)
         if (alphaShown != alphaGoal) d.postInvalidateOnAnimation()
         val surfacesChanged = surfacesChanged()
         var regions = placeRegions(d.width, s, px, py)

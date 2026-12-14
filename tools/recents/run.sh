@@ -13,7 +13,7 @@ APPS="com.zhihu.android com.android.chrome com.amazon.mShop.android.shopping"
 
 focus() { adb shell 'dumpsys window | grep -o "mCurrentFocus=Window{[^ ]* u0 [^/ }]*"' </dev/null | sed 's/.* //'; }
 case "$(focus)" in
-  com.nothing.launcher|com.amazon.mShop.android.shopping|com.android.chrome|com.zhihu.android|com.google.android.apps.maps) ;;
+  com.nothing.launcher|com.amazon.mShop.android.shopping|com.android.chrome|com.zhihu.android|com.google.android.apps.maps|com.pinterest) ;;
   *) echo "ABORT: $(focus) in front"; exit 1 ;;
 esac
 

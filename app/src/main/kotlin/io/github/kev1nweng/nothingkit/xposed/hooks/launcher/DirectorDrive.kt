@@ -93,6 +93,9 @@ internal object DirectorDrive {
 
     fun isOn(): Boolean = on
 
+    /** The core hides the icons for a quick switch ([Home.quickSwitching]). */
+    fun quickSwitching(): Boolean = on && ::home.isInitialized && home.quickSwitching()
+
     /**
      * §8.3: every channel back to the host at once (held calls replayed, our writes undone), the
      * drive off for the rest of the process. Never throws.
@@ -143,6 +146,7 @@ internal object DirectorDrive {
         runCatching { CardsContinuity.install(ctx) }.onFailure { ctx.logError("Recents cards drawn where the host puts them (no continuity)", it) }
         runCatching { ThumbnailHold.install(ctx) }.onFailure { ctx.logError("Recents thumbnails clear as the host binds them", it) }
         runCatching { RecentsFade.install(ctx) }.onFailure { ctx.logError("Recents hidden as the host sets it", it) }
+        runCatching { RecentsScrollHold.install(ctx) }.onFailure { ctx.logError("Gesture window placed from a stale page layout", it) }
         runCatching { SwipeRubberBand.install(ctx) }.onFailure { ctx.logError("Swipe past overview keeps AOSP's resistance", it) }
         runCatching { OverviewResistRelease.install(ctx) }.onFailure { ctx.logError("Recents release keeps the host's curve", it) }
         @Suppress("UNCHECKED_CAST")
