@@ -43,6 +43,19 @@ object ShadeQsExpoHook : Hook {
             .filter { it.name.endsWith("Transition\$default") }
             .forEach { ctx.deoptimize(it) }
 
+        // Nothing OS 2611271550 settles every released swipe between a closed scene (gone,
+        // lockscreen) and the shade / QS on its own fixed tween (`NtShadeSettleSpec`: 350 ms open,
+        // 200 ms collapse, Easings.ShadeReveal), whatever the finger did: a short ease with no
+        // spring. Null is what earlier builds passed (AOSP's decay + motion-scheme spring).
+        ctx.findClassOrNull("com.android.compose.animation.scene.NtShadeSettleSpec")?.let { settle ->
+            val settleSpecFor = settle.declaredMethods.single { it.name == "settleSpecFor" }
+            ctx.module.hook(settleSpecFor).intercept { null }
+            ctx.findClass("com.android.compose.animation.scene.DragControllerImpl").declaredMethods
+                .filter { it.name == "onStop" }
+                .forEach { ctx.deoptimize(it) }
+            ctx.log("Shade settle: Nothing's fixed tween off")
+        }
+
         val scenes = ctx.findClass("com.android.systemui.scene.shared.model.Scenes")
         val shade = scenes.getField("Shade").get(null)
         val qs = scenes.getField("QuickSettings").get(null)
