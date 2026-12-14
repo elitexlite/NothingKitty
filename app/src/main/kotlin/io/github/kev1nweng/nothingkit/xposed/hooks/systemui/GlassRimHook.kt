@@ -161,7 +161,8 @@ object GlassRimHook : Hook {
 
     /**
      * The shade's notification scrim (the panel below QQS): `NotificationsKt`'s
-     * `NestedScrollingNotificationPanel` composes it in its `$lambda$108` as a `Box` with a
+     * `NestedScrollingNotificationPanel` composes it in one of its lambdas (`$lambda$108` on 2609,
+     * `$lambda$137` on 2611; found by its parameters, the names change with each build) as a `Box` with a
      * `graphicsLayer` (rounded `shape`, clip; Nothing wraps it in `NtRevealClipShape` while it is
      * revealed), an alpha layer and the scrim color (first argument: whether a background is drawn).
      * That `Box` gets the rim along the layer's shape; the shape lambda's last write is kept.
@@ -170,8 +171,22 @@ object GlassRimHook : Hook {
     private fun hookNotificationScrim(ctx: HookContext) {
         val kt = ctx.findClassOrNull("com.android.systemui.notifications.ui.composable.NotificationsKt")
             ?: return ctx.log("Glass rim: no notification scrim")
-        val content = kt.declaredMethods.single { it.name == "NestedScrollingNotificationPanel_9p7zbzI\$lambda\$108" }
-        val shapeLambda = kt.declaredMethods.single { it.name == "NestedScrollingNotificationPanel_9p7zbzI\$lambda\$108\$lambda\$103\$lambda\$102" }
+        val contentScope = ctx.findClass("com.android.compose.animation.scene.ContentScope")
+        val layerScope = ctx.findClass("androidx.compose.ui.graphics.GraphicsLayerScope")
+        val panel = Regex("NestedScrollingNotificationPanel_[\\w-]+\\\$lambda\\\$\\d+")
+        // The panel's content lambda: (drawBackground: Boolean, viewModel, key, …, contentScope, …).
+        val content = kt.declaredMethods.filter { m ->
+            val p = m.parameterTypes
+            panel.matches(m.name) && p.size > 8 && p[0] == Boolean::class.javaPrimitiveType &&
+                p[1].name.endsWith(".NotificationsPlaceholderViewModel") && contentScope in p
+        }.singleOrNull() ?: return ctx.logError("Glass rim: notification scrim's panel lambda not found")
+        // Its graphicsLayer block that sets the rounded shape: (…, contentScope, …, GraphicsLayerScope).
+        val shapeLambda = kt.declaredMethods.filter { m ->
+            val p = m.parameterTypes
+            m.name.startsWith(content.name + "\$lambda\$") && p.isNotEmpty() && p.last() == layerScope && contentScope in p
+        }.singleOrNull() ?: return ctx.logError("Glass rim: notification scrim's shape lambda not found")
+        val contentSceneArg = content.parameterTypes.indexOf(contentScope)
+        val shapeSceneArg = shapeLambda.parameterTypes.indexOf(contentScope)
         val modifierClass = ctx.findClass("androidx.compose.ui.Modifier")
         val composer = ctx.findClass("androidx.compose.runtime.Composer")
         val box = ctx.findClass("androidx.compose.foundation.layout.BoxKt")
@@ -197,7 +212,7 @@ object GlassRimHook : Hook {
         // (f2, f3, contentScope, z2, viewModel, f, state, state2, GraphicsLayerScope)
         ctx.module.hook(shapeLambda).intercept { chain ->
             val result = chain.proceed()
-            runCatching { setValue.invoke(stateOf(chain.getArg(2)!!), getShape.invoke(chain.args.last())) }
+            runCatching { setValue.invoke(stateOf(chain.getArg(shapeSceneArg)!!), getShape.invoke(chain.args.last())) }
             result
         }
         // The scrim's top in the window (its onPlaced reports it to the view model), so the side
@@ -219,7 +234,7 @@ object GlassRimHook : Hook {
         // (drawBackground, viewModel, key, f, state, f2, f3, contentScope, …)
         ctx.module.hook(content).intercept { chain ->
             if (chain.getArg(0) != true) return@intercept chain.proceed()
-            val scene = chain.getArg(7) ?: return@intercept chain.proceed()
+            val scene = chain.getArg(contentSceneArg) ?: return@intercept chain.proceed()
             val viewModel = chain.getArg(1) ?: return@intercept chain.proceed()
             val shape = stateOf(scene)
             val top = topOf(viewModel)
