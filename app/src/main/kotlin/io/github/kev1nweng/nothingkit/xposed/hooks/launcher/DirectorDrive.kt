@@ -140,6 +140,7 @@ internal object DirectorDrive {
         runCatching { guardRawScale(ctx) }.onFailure { ctx.logError("TRACE M raw scale guard", it) }
         runCatching { CardsPose.install(ctx) }.onFailure { ctx.logError("Recents cards keep the host's pose (no rise, no smoothing)", it) }
         runCatching { CardsContinuity.install(ctx) }.onFailure { ctx.logError("Recents cards drawn where the host puts them (no continuity)", it) }
+        runCatching { ThumbnailHold.install(ctx) }.onFailure { ctx.logError("Recents thumbnails clear as the host binds them", it) }
         runCatching { SwipeRubberBand.install(ctx) }.onFailure { ctx.logError("Swipe past overview keeps AOSP's resistance", it) }
         runCatching { OverviewResistRelease.install(ctx) }.onFailure { ctx.logError("Recents release keeps the host's curve", it) }
         @Suppress("UNCHECKED_CAST")
