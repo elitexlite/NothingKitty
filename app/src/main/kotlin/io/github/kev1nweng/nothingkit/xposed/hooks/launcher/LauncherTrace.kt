@@ -109,6 +109,7 @@ internal object LauncherTrace {
         if ('b' in flags) installSurfaceWrites(ctx)
         if ('g' in flags) installGenieWrites(ctx)
         if ('L' in flags) runCatching { LatencyProbe.install(ctx) }.onFailure { ctx.logError("TRACE latency probe", it) }
+        if ('R' in flags) runCatching { RecentsProbe.install(ctx) }.onFailure { ctx.logError("TRACE recents probe", it) }
         if ('e' in flags) installEvents(ctx)
         if ('c' in flags) installCounters(ctx)
     }

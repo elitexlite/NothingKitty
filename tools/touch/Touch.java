@@ -10,6 +10,7 @@ import java.nio.ByteOrder;
  * app_process; see run.sh. Reads a script from stdin, one command per line:
  *
  *   focus <text>               abort unless the focused window's name contains the text
+ *   focusany <a,b,…>           abort unless it contains one of them
  *   tap <x> <y>
  *   swipe <x1> <y1> <x2> <y2> <ms> [hold ms]   straight line, a sample every 8 ms
  *   down <x> <y> | move <x> <y> <ms> | up      for other paths
@@ -105,6 +106,16 @@ public class Touch {
                     String focus = shell("dumpsys window | grep mCurrentFocus");
                     if (!focus.contains(a[1])) {
                         System.out.println("ABORT: wanted " + a[1] + ", focus is " + focus.trim());
+                        System.exit(1);
+                    }
+                    break;
+                }
+                case "focusany": {
+                    String focus = shell("dumpsys window | grep mCurrentFocus");
+                    boolean ok = false;
+                    for (String want : a[1].split(",")) ok |= focus.contains(want);
+                    if (!ok) {
+                        System.out.println("ABORT: wanted one of " + a[1] + ", focus is " + focus.trim());
                         System.exit(1);
                     }
                     break;
