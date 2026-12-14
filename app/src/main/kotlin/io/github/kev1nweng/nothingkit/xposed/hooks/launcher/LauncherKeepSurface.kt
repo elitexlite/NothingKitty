@@ -3,6 +3,7 @@ package io.github.kev1nweng.nothingkit.xposed.hooks.launcher
 import android.view.SurfaceControl
 import android.view.View
 import io.github.kev1nweng.nothingkit.xposed.HookContext
+import java.lang.reflect.Field
 
 /**
  * The home screen stays drawn under apps (docs/gesture-start.md §11). A stopped launcher's
@@ -105,8 +106,40 @@ internal object LauncherKeepSurface {
         runCatching { ctx.deoptimize(vri.getDeclaredMethod("performTraversals")) }
         runCatching { ctx.deoptimize(vri.getDeclaredMethod("handleAppVisibility", Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType)) }
         keepBlur(ctx)
+        keepAiWidgetSurface(ctx, { root -> runCatching { isLauncher(root) }.getOrDefault(false) }, scField)
         ctx.log("Launcher keeps its window surface while stopped")
     }
+
+    /**
+     * Nothing's AI widget (`com.nothing.aiwidget…CustomSurfaceView`, its content drawn into the
+     * surface by the AI service) released its surface as the stopped window went GONE and built it
+     * again as the home screen showed (`createBlastSurfaceControls`, its owners' `surfaceCreated`):
+     * 4–5 ms in the first frames of every swipe up from an app (stock: 0.25–1.75 ms, its window
+     * surface already gone). Its rendering pauses through its own lifecycle (`RNLifeCycle`), not the
+     * surface, so while the window surface is kept the widget keeps its surface too: the hidden
+     * window's visibility change is not passed on, and shown again it has nothing to rebuild.
+     */
+    private fun keepAiWidgetSurface(ctx: HookContext, isLauncher: (Any) -> Boolean, sc: Field) {
+        runCatching {
+            val vis = android.view.SurfaceView::class.java.getDeclaredMethod("onWindowVisibilityChanged", Int::class.javaPrimitiveType)
+            val getRoot = View::class.java.getDeclaredMethod("getViewRootImpl").apply { isAccessible = true }
+            ctx.module.hook(vis).intercept { chain ->
+                val v = chain.thisObject as? View
+                if (v == null || chain.getArg(0) as Int == View.VISIBLE || v.javaClass.name != AI_WIDGET_SURFACE) return@intercept chain.proceed()
+                val keep = runCatching {
+                    val root = getRoot.invoke(v) ?: return@runCatching false
+                    // As [updateSurface] keeps the window's: the GONE arrives with WM's
+                    // `dispatchAppVisibility(false)` traversal, before the window counts as stopped.
+                    (sc.get(root) as SurfaceControl).isValid && isLauncher(root)
+                }.getOrDefault(false)
+                if (!keep) return@intercept chain.proceed()
+                LauncherTrace.log { "keep surface: AI widget surface kept" }
+                null
+            }
+        }.onFailure { ctx.logError("Launcher keep surface: AI widget", it) }
+    }
+
+    private const val AI_WIDGET_SURFACE = "com.nothing.aiwidget.features.widget.ui.plugin.CustomSurfaceView"
 
     /**
      * The depth controller's blur layer ("Overview Blur", a child of the window surface) stays too.

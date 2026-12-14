@@ -267,9 +267,15 @@ internal object IconLayer {
     }
 
     private fun rootSurface(v: View): SurfaceControl? = runCatching {
-        val vri = View::class.java.getMethod("getViewRootImpl").invoke(v.rootView) ?: return null
-        vri.javaClass.getMethod("getSurfaceControl").invoke(vri) as? SurfaceControl
+        val vri = getViewRootImpl.invoke(v.rootView) ?: return null
+        val m = vriSurface ?: vri.javaClass.getMethod("getSurfaceControl").also { vriSurface = it }
+        m.invoke(vri) as? SurfaceControl
     }.getOrNull()
+
+    // Looked up once: per frame, `getMethod` was most of this call's cost (≈85 ms in 40 s of
+    // opens and closes).
+    private val getViewRootImpl by lazy { View::class.java.getMethod("getViewRootImpl") }
+    private var vriSurface: java.lang.reflect.Method? = null
 
     private fun create(fiv: View): Layer? = runCatching {
         val original = originalIcon.get(fiv) as? View ?: return null

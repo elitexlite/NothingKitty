@@ -491,6 +491,8 @@ internal object DirectorShadow {
     }
 
     private fun changed() {
+        // Built every frame and event otherwise (string building and a set copy each time).
+        if (!LauncherTrace.writing()) return
         val line = buildString {
             append(director.demand).append(' ').append(director.launcherState).append(' ').append(director.gesture)
             if (director.gesture != Gesture.NONE && director.gesture != Gesture.HOME_SWIPE) append('#').append(director.gestureTask)

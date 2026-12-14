@@ -783,7 +783,7 @@ internal object HomeLayer {
     }
 
     private fun sendOnFrame(vri: Any, t: SurfaceControl.Transaction) {
-        val callback = java.lang.reflect.Proxy.newProxyInstance(frameCallbackClass.classLoader, arrayOf(frameCallbackClass)) { proxy, m, args ->
+        val callback = frameCallbackCtor.newInstance(java.lang.reflect.InvocationHandler { proxy, m, args ->
             when (m.name) {
                 "onFrameDraw" -> {
                     mergeWithNext.invoke(vri, t, args!!.last() as Long)
@@ -794,12 +794,19 @@ internal object HomeLayer {
                 "toString" -> "NothingKit home layer frame"
                 else -> null
             }
-        }
+        })
         registerRtFrame.invoke(vri, callback)
     }
 
     private val vriClass by lazy { Class.forName("android.view.ViewRootImpl") }
     private val frameCallbackClass by lazy { Class.forName("android.graphics.HardwareRenderer\$FrameDrawingCallback") }
+
+    // The proxy class's constructor, looked up once (`newProxyInstance` looked it up per frame).
+    @Suppress("DEPRECATION")
+    private val frameCallbackCtor by lazy {
+        java.lang.reflect.Proxy.getProxyClass(frameCallbackClass.classLoader, frameCallbackClass)
+            .getConstructor(java.lang.reflect.InvocationHandler::class.java)
+    }
     private val getViewRoot by lazy { View::class.java.getDeclaredMethod("getViewRootImpl").apply { isAccessible = true } }
     private val registerRtFrame by lazy { vriClass.getDeclaredMethod("registerRtFrameCallback", frameCallbackClass).apply { isAccessible = true } }
     private val mergeWithNext by lazy {

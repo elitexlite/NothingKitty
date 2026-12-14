@@ -29,6 +29,9 @@ internal object LauncherTrace {
         if (on) write(msg())
     }
 
+    /** Whether [write] keeps anything (the property is set, or the motion recorder's ring is on). */
+    fun writing(): Boolean = ring != null || verbose
+
     fun write(msg: String) {
         val r = ring
         if (r == null && !verbose) return
