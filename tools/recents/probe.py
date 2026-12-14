@@ -41,10 +41,13 @@ for i in range(1, len(frames)):
     p = frames[i - 1]
     if t - p[0] > 60:
         continue  # a gap in the lines: nothing drawn in between
-    if abs(rva - p[2]) > 0.4 or abs(ca - p[3]) > 0.4:
+    shown_before = any(o[4] > 0.4 and onscreen(o) and "L" not in o[5] for o in p[5].values())
+    if (abs(rva - p[2]) > 0.4 or abs(ca - p[3]) > 0.4) and shown_before:
         events.append((t, "rv-alpha", f"a {p[2]}→{rva} ca {p[3]}→{ca} {p[1]}→{st}"))
     for tid, c in cards.items():
         o = p[5].get(tid)
+        if "L" in c[5] or (o and "L" in o[5]):
+            continue  # the live tile: the app's window draws it
         if o is None:
             if c[4] > 0.4 and onscreen(c) and p[2] > 0.4:
                 events.append((t, "appear", f"{tid} {c}"))
@@ -65,9 +68,11 @@ for i in range(1, len(frames)):
         if step > 40 and c[4] > 0.2 and (onscreen(c) or onscreen(o)) and step > 3 * max(ref + [0]):
             events.append((t, "jump", f"{tid} step {step:.0f} vs {max(ref + [0]):.0f} ({o[0]},{o[1]},{o[2]},{o[3]})→({c[0]},{c[1]},{c[2]},{c[3]}) {st}"))
     for tid, o in p[5].items():
-        if tid not in cards and o[4] > 0.4 and onscreen(o) and rva > 0.4:
+        if tid not in cards and o[4] > 0.4 and onscreen(o) and rva > 0.4 and "L" not in o[5]:
             events.append((t, "vanish", f"{tid} {o}"))
 
 for t, kind, why in events:
     print(f"{t} {kind:8} {why}   {op_at(t)}")
-print(f"{len(frames)} frames, {len(events)} events")
+from collections import Counter
+kinds = Counter(k for _, k, _ in events)
+print(f"{len(frames)} frames, {len(events)} events: " + " ".join(f"{k} {n}" for k, n in sorted(kinds.items())))

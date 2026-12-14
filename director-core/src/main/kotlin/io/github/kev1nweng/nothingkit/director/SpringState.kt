@@ -43,6 +43,12 @@ internal class SpringState {
         v = v0
     }
 
+    fun copyFrom(o: SpringState) {
+        start(o.x0, o.v0, o.t0, o.w, o.z)
+        x = o.x
+        v = o.v
+    }
+
     /** At rest on the target. */
     fun clear() = start(0.0, 0.0, t0, w, z)
 

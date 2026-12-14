@@ -105,6 +105,7 @@ internal object DirectorDrive {
         runCatching { releaseAttach() }
         runCatching { releaseLiveTile() }
         runCatching { CardsPose.release() }
+        runCatching { CardsContinuity.release() }
         runCatching { WindowModeTip.drive(0f, false) }
         runCatching { HomeDim.clear() }
         runCatching { LauncherBlurGate.reapply() }
@@ -138,6 +139,7 @@ internal object DirectorDrive {
         runCatching { gateLiveTile(ctx) }.onFailure { ctx.logError("TRACE M live tile gate", it) }
         runCatching { guardRawScale(ctx) }.onFailure { ctx.logError("TRACE M raw scale guard", it) }
         runCatching { CardsPose.install(ctx) }.onFailure { ctx.logError("Recents cards keep the host's pose (no rise, no smoothing)", it) }
+        runCatching { CardsContinuity.install(ctx) }.onFailure { ctx.logError("Recents cards drawn where the host puts them (no continuity)", it) }
         runCatching { SwipeRubberBand.install(ctx) }.onFailure { ctx.logError("Swipe past overview keeps AOSP's resistance", it) }
         runCatching { OverviewResistRelease.install(ctx) }.onFailure { ctx.logError("Recents release keeps the host's curve", it) }
         @Suppress("UNCHECKED_CAST")

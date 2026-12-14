@@ -99,4 +99,35 @@ class HostFollowTest {
         f.reset(1.0, t(12))
         assertEquals(1.0, f.shown(t(12)), 1e-12)
     }
+
+    @Test
+    fun twoWritersInOneFrameShowTheLast() {
+        val f = HostFollow("test", jump = 0.006)
+        val shown = ArrayList<Double>()
+        for (i in 0..5) shown += f.write(1.0, t(i))
+        // Each frame one animator writes a rising value, then another the falling one that stays.
+        for (i in 6..60) {
+            val k = i - 5
+            f.write(1.0 + 0.03 * k, t(i), HostFollow.Writer.ANIMATOR)
+            val last = 1.0 - 0.003 * k
+            val w = if (f.needsWriter(last, t(i))) HostFollow.Writer.OTHER else HostFollow.Writer.ANIMATOR
+            shown += f.write(last, t(i), w)
+            assertEquals(last, shown.last(), 1e-9)
+        }
+        assertEquals(0, f.absorbed.toLong())
+    }
+
+    @Test
+    fun aJumpLaterInTheFrameIsStillAbsorbedOnce() {
+        val f = HostFollow("test", jump = 0.01)
+        for (i in 0..10) f.write(0.0, t(i))
+        // A frame with a regular write, then a direct set far off: one absorption, shown stays.
+        f.write(0.0, t(11), HostFollow.Writer.ANIMATOR)
+        val s = f.write(1.0, t(11), HostFollow.Writer.OTHER)
+        assertEquals(0.0, s, 1e-9)
+        assertEquals(1, f.absorbed.toLong())
+        val s2 = f.write(1.0, t(11), HostFollow.Writer.OTHER)
+        assertEquals(0.0, s2, 1e-9)
+        assertEquals(1, f.absorbed.toLong())
+    }
 }

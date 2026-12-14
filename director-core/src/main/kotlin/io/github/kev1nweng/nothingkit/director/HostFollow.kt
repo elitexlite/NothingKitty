@@ -22,8 +22,11 @@ import kotlin.math.abs
  * [jump] from where the host's last motion was heading. Since telling the writer costs a stack
  * walk, [needsWriter] says first whether a write needs it.
  *
- * Writes of one frame (same [write] time) are measured against the last frame's motion, the last
- * one wins. Not thread-safe (main thread).
+ * Writes of one frame (same [write] time) are each decided as if it were the frame's only one: the
+ * state is put back to the frame's start before each, so only the last counts. Two animators
+ * writing the same property in one frame (a launch from recents and the state's animation both
+ * set the cards' scale) read as a jump at every second write otherwise, and the absorbed offsets
+ * piled up: the cards grew to 4.8× while the host's value shrank. Not thread-safe (main thread).
  */
 class HostFollow(val site: String, private val jump: Double, response: Double = Inertializer.RESPONSE) {
     enum class Writer { ANIMATOR, OTHER }
@@ -48,6 +51,29 @@ class HostFollow(val site: String, private val jump: Double, response: Double = 
     var absorbed = 0
         private set
 
+    /** The frame whose start [saved] holds (−1: none), and that state. */
+    private var frameT = -1L
+    private val savedOffset = SpringState()
+    private val saved = DoubleArray(5)
+    private val savedL = LongArray(3)
+    private var savedAbsorbed = 0
+
+    /** Before a frame's first write: its starting state. Before every later one: back to it. */
+    private fun frameStart(timeNanos: Long) {
+        if (timeNanos == frameT) {
+            offset.restore(savedOffset)
+            host = saved[0]; prevHost = saved[1]; hostV = saved[2]; speedBeforeJump = saved[3]
+            hostT = savedL[0]; prevT = savedL[1]; jumpT = savedL[2]
+            absorbed = savedAbsorbed
+            return
+        }
+        frameT = timeNanos
+        offset.save(savedOffset)
+        saved[0] = host; saved[1] = prevHost; saved[2] = hostV; saved[3] = speedBeforeJump
+        savedL[0] = hostT; savedL[1] = prevT; savedL[2] = jumpT
+        savedAbsorbed = absorbed
+    }
+
     /** Where the host's motion was heading at [timeNanos] (the last frame's speed carried on). */
     private fun reference(timeNanos: Long, speed: Double): Double {
         if (timeNanos == hostT) return host
@@ -66,6 +92,7 @@ class HostFollow(val site: String, private val jump: Double, response: Double = 
 
     /** Whether [value] written at [timeNanos] lands farther than [jump] off the host's motion: [write] needs its [Writer]. */
     fun needsWriter(value: Double, timeNanos: Long): Boolean {
+        if (!host.isNaN()) frameStart(timeNanos)
         if (host.isNaN() || (timeNanos != hostT && hostT == jumpT)) return false
         return isJump(value, reference(timeNanos, speedAt(timeNanos)))
     }
@@ -91,6 +118,7 @@ class HostFollow(val site: String, private val jump: Double, response: Double = 
             reset(value, timeNanos)
             return value
         }
+        frameStart(timeNanos)
         if (timeNanos != hostT) {
             if (hostT == jumpT) {
                 // The first frame after a jump tells the host's new speed: the offset's velocity
@@ -129,6 +157,7 @@ class HostFollow(val site: String, private val jump: Double, response: Double = 
     /** Nothing to hide (the cards aren't shown): the host's value as is from now on. */
     fun reset(value: Double, timeNanos: Long) {
         offset.clear()
+        frameT = -1L
         host = value; hostT = timeNanos; prevHost = value; prevT = timeNanos
         hostV = 0.0
         jumpT = -1

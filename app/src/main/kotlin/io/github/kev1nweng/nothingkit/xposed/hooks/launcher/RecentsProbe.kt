@@ -74,6 +74,8 @@ internal object RecentsProbe {
         var cur: View? = v
         while (cur != null) {
             if (!cur.matrix.isIdentity) cur.matrix.mapPoints(pts)
+            // What is drawn: an animation matrix ([CardsContinuity]) applies on top of the view's own.
+            cur.animationMatrix?.mapPoints(pts)
             val dx = cur.left.toFloat()
             val dy = cur.top.toFloat()
             pts[0] += dx; pts[2] += dx; pts[1] += dy; pts[3] += dy
