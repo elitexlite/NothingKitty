@@ -273,6 +273,16 @@ internal object LauncherTrace {
             val f = Float::class.javaPrimitiveType
             fun name(o: Any?): String? = o?.toString()?.substringAfter("Surface(name=")?.substringBefore(")/@")
                 ?.takeIf { "Task=" in it || "leash" in it || "icon layer" in it }?.take(40)
+            // Who releases a task's handle (a gesture handed a released one moves nothing).
+            ctx.module.hook(sc.getDeclaredMethod("release")).intercept { chain ->
+                val n = chain.thisObject?.toString()?.substringAfter("Surface(name=")?.substringBefore(")/@")
+                if (n != null && "Task=" in n) {
+                    val st = Throwable().stackTrace.drop(1).filter { !it.className.startsWith("io.github.libxposed") && !it.className.startsWith("org.lsposed") && "LSPHooker" !in it.className }
+                        .drop(4).take(16).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" }
+                    log { "GW release ${n.take(40)} id@${System.identityHashCode(chain.thisObject)} by $st" }
+                }
+                chain.proceed()
+            }
             val stretch = t.getDeclaredMethod("setStretchEffect", sc, *Array(10) { f })
             ctx.module.hook(stretch).intercept { chain ->
                 name(chain.getArg(0))?.let { n ->

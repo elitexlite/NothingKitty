@@ -48,7 +48,16 @@ internal object IconLayer {
         var placedBase: SurfaceControl? = null
         var placedAnchor: SurfaceControl? = null
         var landing = false
+
+        /** When a flight or seam last placed it ([sweep]). */
+        var placedNanos = System.nanoTime()
+
+        /** When a seam took it ([orphan]); 0 while a floating view owns it. */
+        var orphanedNanos = 0L
     }
+
+    /** Layers a seam holds ([orphan]), until it releases them ([releaseOrphan]). */
+    private val orphans = HashSet<Layer>()
 
     /** By floating view. */
     private val layers = HashMap<View, Layer>()
@@ -190,6 +199,12 @@ internal object IconLayer {
         if (closing) l.icon?.let(IconHandover::hideLabel)
     }
 
+    /**
+     * [sc] is an icon layer still alive (a flight's, a seam's or a flying icon's): its mask is
+     * its own and goes only as it is hidden or released here.
+     */
+    fun owns(sc: SurfaceControl): Boolean = layers.values.any { it.sc === sc } || orphans.any { it.sc === sc }
+
     /** [fiv]'s icon is ours (its layer exists). */
     fun has(fiv: View?): Boolean = fiv != null && layers.containsKey(fiv)
 
@@ -223,6 +238,8 @@ internal object IconLayer {
         FluidWindowHook.markIconScale(t, l.sc, k)
         t.setAlpha(l.sc, alpha.coerceIn(0f, 1f))
         t.setVisibility(l.sc, true)
+        l.placedNanos = System.nanoTime()
+        scheduleSweep()
         return Placed(l.sc, k, left, top)
     }
 
@@ -421,6 +438,9 @@ internal object IconLayer {
      * finish) runs once SurfaceFlinger applied that, or after [LAND_TIMEOUT_MS].
      */
     fun land(fiv: View, done: () -> Unit): Boolean {
+        // A cut close's icon flying on alone: Nothing's finish runs, its real icon stays hidden.
+        // (Not once a new launch made [fiv] a layer of its own: Nothing recycled the view.)
+        if (!layers.containsKey(fiv) && FluidWindowHook.iconFlightHolds(fiv, done)) return true
         // An interrupted launch: the seam fades the layer out with the window's blend.
         if (FluidWindowHook.seamAdopt(fiv)) return false
         if (layers.containsKey(fiv) && FluidWindowHook.holdForSeam(fiv, done)) return true
@@ -444,8 +464,7 @@ internal object IconLayer {
         val t = SurfaceControl.Transaction().setVisibility(l.sc, false)
         FluidWindowHook.clearStretch(t, l.sc)
         if (attached == null || !l.sc.isValid) {
-            t.apply()
-            t.close()
+            WindowChannel.apply(t)
             run.run()
             return true
         }
@@ -461,6 +480,9 @@ internal object IconLayer {
     fun orphan(fiv: View): Any? {
         val l = layers.remove(fiv) ?: return null
         fiv.removeOnAttachStateChangeListener(detach)
+        l.orphanedNanos = System.nanoTime()
+        orphans.add(l)
+        scheduleSweep()
         return l
     }
 
@@ -469,12 +491,20 @@ internal object IconLayer {
 
     fun orphanSurface(token: Any?): SurfaceControl? = (token as? Layer)?.sc
 
+    /** The home-screen icon [fiv]'s layer stands for. */
+    fun iconOf(fiv: View): View? = layers[fiv]?.icon
+
+    /** The home-screen icon an orphaned layer stands for. */
+    fun orphanIcon(token: Any?): View? = (token as? Layer)?.icon
+
     /** Hidden and removed in [t]; freed once that is surely applied. */
     fun releaseOrphan(t: SurfaceControl.Transaction, token: Any) {
         val l = token as? Layer ?: return
+        if (!orphans.remove(l)) return
         if (l.sc.isValid) {
             t.setVisibility(l.sc, false)
             FluidWindowHook.clearStretch(t, l.sc)
+            t.setBuffer(l.sc, null)
             t.reparent(l.sc, null)
         }
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -483,11 +513,86 @@ internal object IconLayer {
         }, ORPHAN_FREE_MS)
     }
 
+    /**
+     * [fiv]'s layer hidden and released now, unless it is landing: its flight no longer draws
+     * the window (a newer flight took it, [FluidWindowHook]).
+     */
+    fun drop(fiv: View, reason: String) {
+        val l = layers[fiv] ?: return
+        if (l.landing) return
+        hideAndRelease(fiv, l)
+        LauncherTrace.write("W icon layer dropped ($reason)")
+    }
+
+    /** [fiv]'s layer hidden in [t] and released (its window went in the same transaction). */
+    fun hideNow(t: SurfaceControl.Transaction, fiv: View) {
+        val l = layers[fiv] ?: return
+        if (l.landing || !l.sc.isValid) return
+        t.setVisibility(l.sc, false)
+        FluidWindowHook.clearStretch(t, l.sc)
+        l.icon?.let { runCatching { IconHandover.restore(it) } }
+        // Released once [t] is surely applied (its hide is in [t]).
+        layers.remove(fiv)
+        fiv.removeOnAttachStateChangeListener(detach)
+        mainHandler.postDelayed({
+            runCatching { if (l.sc.isValid) WindowChannel.apply(SurfaceControl.Transaction().setBuffer(l.sc, null).reparent(l.sc, null)); l.sc.release() }
+            freeBitmap(l)
+        }, ORPHAN_FREE_MS)
+        LauncherTrace.write("W icon layer hidden with its window")
+    }
+
+    private fun hideAndRelease(fiv: View, l: Layer) {
+        l.icon?.let { runCatching { IconHandover.restore(it) } }
+        release(fiv)
+    }
+
+    /**
+     * Every layer is owned by a flight that places it each frame, a seam, or a landing; nothing
+     * else may keep one on screen. Its release used to hang on the floating view's own finish
+     * (some interleavings never call it for a layer made by a later flight on a recycled view)
+     * and, from the launcher keeping its window surface while stopped, a layer missed that way
+     * stayed on screen for good (a full-screen icon over the home screen). So a layer no
+     * running flight uses and nobody placed for [STALE_NANOS] goes, and a seam's after
+     * [ORPHAN_MAX_NANOS] (the seam itself ends by then).
+     */
+    private fun sweep() {
+        sweepPosted = false
+        val now = System.nanoTime()
+        for ((fiv, l) in layers.entries.toList()) {
+            if (l.landing || now - l.placedNanos < STALE_NANOS || FluidWindowHook.iconInUse(fiv)) continue
+            hideAndRelease(fiv, l)
+            LauncherTrace.write("W icon layer swept: unplaced for ${(now - l.placedNanos) / 1_000_000}ms")
+        }
+        for (l in orphans.toList()) {
+            if (now - l.orphanedNanos < ORPHAN_MAX_NANOS) continue
+            val t = SurfaceControl.Transaction()
+            releaseOrphan(t, l)
+            WindowChannel.apply(t)
+            LauncherTrace.write("W icon layer swept: a seam's, held ${(now - l.orphanedNanos) / 1_000_000}ms")
+        }
+        if (layers.isNotEmpty() || orphans.isNotEmpty()) scheduleSweep()
+    }
+
+    private var sweepPosted = false
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+
+    private fun scheduleSweep() {
+        if (sweepPosted) return
+        sweepPosted = true
+        mainHandler.postDelayed({ runCatching { sweep() }.onFailure { sweepPosted = false; ctx.logError("Icon layer: sweep failed", it) } }, SWEEP_MS)
+    }
+
     private fun release(fiv: View) {
         val l = layers.remove(fiv) ?: return
         fiv.removeOnAttachStateChangeListener(detach)
         runCatching {
-            if (l.sc.isValid) SurfaceControl.Transaction().use { it.reparent(l.sc, null).apply() }
+            // Hidden, emptied and taken out of the tree behind every write queued before this
+            // ([WindowChannel]): none of them can show it again. Its mask goes with it.
+            if (l.sc.isValid) {
+                val t = SurfaceControl.Transaction().setVisibility(l.sc, false)
+                FluidWindowHook.clearStretch(t, l.sc)
+                WindowChannel.apply(t.setBuffer(l.sc, null).reparent(l.sc, null))
+            }
             l.sc.release()
         }
         freeBitmap(l)
@@ -498,9 +603,6 @@ internal object IconLayer {
         override fun onViewDetachedFromWindow(v: View) {
             val l = layers[v] ?: return
             l.icon?.let(IconHandover::restore)
-            if (!l.landing) {
-                runCatching { if (l.sc.isValid) SurfaceControl.Transaction().use { it.setVisibility(l.sc, false).apply() } }
-            }
             release(v)
         }
     }
@@ -518,5 +620,13 @@ internal object IconLayer {
     private const val LAYER_INSET = -0.075f
 
     private const val LAND_TIMEOUT_MS = 100L
+
+    private const val SWEEP_MS = 100L
+
+    /** Longer than any gap between a flight's frames and its icon's landing (which marks it). */
+    private const val STALE_NANOS = 250_000_000L
+
+    /** Past [FluidWindowHook]'s longest seam (1.5 s). */
+    private const val ORPHAN_MAX_NANOS = 2_000_000_000L
     private const val ORPHAN_FREE_MS = 500L
 }

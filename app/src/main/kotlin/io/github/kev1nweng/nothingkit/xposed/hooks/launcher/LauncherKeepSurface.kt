@@ -58,6 +58,8 @@ internal object LauncherKeepSurface {
                     destroyResources.invoke(r, viewField.get(root))
                 }
                 LauncherTrace.log { "keep surface: stopped, surface kept" }
+                // No frame takes what waits for the next one now ([WindowChannel]).
+                runCatching { WindowChannel.flush("window stopped") }.onFailure { ctx.logError("Window channel: flush", it) }
             }.onFailure {
                 ctx.logError("Launcher keep surface: stop", it)
                 // Half-applied: the host's own stop (it checks mStopped, so reset it first).

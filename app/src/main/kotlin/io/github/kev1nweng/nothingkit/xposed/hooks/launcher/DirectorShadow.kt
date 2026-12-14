@@ -174,7 +174,11 @@ internal object DirectorShadow {
             before(handler, "onGestureCancelled") { emit(Ev.SWIPE_CANCEL) }
             after(handler, "invalidateHandler") { emit(Ev.HANDLER_INVALIDATED) }
             before(handler, "onConsumerAboutToBeSwitched") { emit(Ev.CONSUMER_SWITCHED) }
-            after(handler, "onRecentsAnimationStart") { emit(Ev.RECENTS_ANIM_START) }
+            after(handler, "onRecentsAnimationStart") { c ->
+                emit(Ev.RECENTS_ANIM_START)
+                // Which windows the gesture got: a swipe whose task is not among them moves nothing.
+                LauncherTrace.log { "S targets ${c.args.joinToString(" | ") { recentsTargets(it) }}" }
+            }
             before(handler, "onRecentsAnimationCanceled") { emit(Ev.RECENTS_ANIM_CANCELED) }
             // A cancel WM makes before the start never reaches the handler (docs/gesture-start.md
             // F11): the swipe record hears it from the callbacks. Not as an event: the callbacks
@@ -535,6 +539,19 @@ internal object DirectorShadow {
     private class Chain(val thisObject: Any?, val args: List<Any?>, val result: Any?)
 
     private fun before(c: Class<*>, name: String, params: Int = -1, tap: (Chain) -> Unit) = hookAll(c, name, params, true, tap)
+
+    /** A `RecentsAnimationTargets`' apps as `task/mode/leash`, or the argument's class. */
+    private fun recentsTargets(o: Any?): String = runCatching {
+        o ?: return@runCatching "null"
+        val apps = generateSequence<Class<*>>(o.javaClass) { it.superclass }
+            .firstNotNullOfOrNull { k -> runCatching { k.getDeclaredField("apps").apply { isAccessible = true } }.getOrNull() }
+            ?.get(o) as? Array<*> ?: return@runCatching o.javaClass.simpleName
+        val t = Class.forName("android.view.RemoteAnimationTarget")
+        apps.joinToString(",", "apps[", "]") { a ->
+            val leash = t.getField("leash").get(a)?.toString()?.substringAfter("Surface(name=")?.substringBefore(")/@")?.take(30)
+            "${t.getField("taskId").getInt(a)}/${t.getField("mode").getInt(a)}/$leash id@${System.identityHashCode(t.getField("leash").get(a))}"
+        }
+    }.getOrElse { "?" }
 
     private fun after(c: Class<*>, name: String, params: Int = -1, tap: (Chain) -> Unit) = hookAll(c, name, params, false, tap)
 

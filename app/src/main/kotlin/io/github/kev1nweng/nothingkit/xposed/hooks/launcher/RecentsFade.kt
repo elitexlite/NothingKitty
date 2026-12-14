@@ -18,6 +18,12 @@ import java.lang.reflect.Method
  * home screen behind them. Such a drop (a direct write, not an animator's frame, from shown to
  * hidden, with a card that is not the live tile on screen) plays as a [FADE_MS] fade instead; the
  * host reads its own value meanwhile (`getContentAlpha`), and any write of its own ends the fade.
+ *
+ * "Shown" is what the last frame drew ([drawnAlpha]), not what was last set: at every swipe's
+ * start the host sets the alpha to 1 (the state) and back to 0 (cards not attached) before any
+ * frame, and fading from that 1 drew the stale cards of the previous gesture for the fade's
+ * length. Under a full window nobody saw them; under an interrupted launch's small, transparent
+ * window (the seam) they were three or four black frames over the whole home screen.
  * Trace flag `F` turns it off.
  */
 internal object RecentsFade {
@@ -31,6 +37,38 @@ internal object RecentsFade {
     private var applying = false
     private var fade: ValueAnimator? = null
     private var target = Float.NaN
+
+    /** The content alpha and visibility as of the launcher's last drawn frame. */
+    private var drawnAlpha = 0f
+    private var drawnShown = false
+    private var observed: java.lang.ref.WeakReference<android.view.ViewTreeObserver>? = null
+
+    private fun observe(rv: View) {
+        val o = rv.viewTreeObserver
+        if (observed?.get() === o || !o.isAlive) return
+        observed = java.lang.ref.WeakReference(o)
+        // Nothing known drawn through this observer yet: the host's writes pass until a frame.
+        drawnAlpha = 0f
+        drawnShown = false
+        o.addOnPreDrawListener {
+            runCatching {
+                drawnAlpha = actualAlpha(rv)
+                drawnShown = rv.isAttachedToWindow && rv.isShown
+            }
+            true
+        }
+    }
+
+    /** The alpha applied to the view (during a fade the getter answers the host's value). */
+    private fun actualAlpha(rv: View): Float {
+        val was = applying
+        applying = true
+        try {
+            return getContentAlpha?.invoke(rv) as? Float ?: 0f
+        } finally {
+            applying = was
+        }
+    }
 
     fun install(ctx: HookContext) {
         if (LauncherTrace.has('F')) return
@@ -49,6 +87,7 @@ internal object RecentsFade {
             if (applying) return@hookMethod chain.proceed()
             val view = chain.thisObject as View
             val value = chain.getArg(0) as Float
+            runCatching { observe(view) }
             // The same value again keeps the fade; any other write of the host's ends it.
             if (fade != null && value == target) return@hookMethod null
             fade?.let { stop() }
@@ -98,8 +137,9 @@ internal object RecentsFade {
     /** The alpha to fade from, or null for the host's write as is. */
     private fun shouldFade(rv: View, value: Float): Float? {
         if (!DirectorDrive.isOn() || value > 0.05f) return null
-        val current = getContentAlpha?.invoke(rv) as? Float ?: return null
-        if (current < 0.4f || !rv.isAttachedToWindow || !rv.isShown) return null
+        // Only what a frame showed can vanish from one frame to the next.
+        val current = drawnAlpha
+        if (current < 0.4f || !drawnShown || !rv.isAttachedToWindow || !rv.isShown) return null
         // An animator's own frame moves it as designed.
         if (Throwable().stackTrace.any { it.methodName == "doAnimationFrame" }) return null
         val r = Rect()

@@ -85,8 +85,12 @@ internal object IconHandover {
     }
 
     /** [fiv]'s icon [icon] is shown again in the launcher's next frame: from then on it is placed. */
-    fun begin(fiv: View, icon: View) {
-        val landing = expected.remove(fiv)
+    fun begin(fiv: View, icon: View) = start(icon, expected.remove(fiv))
+
+    /** [icon] shown again where it rests: its hidden label fades in, nothing placed. */
+    fun fadeInLabel(icon: View) = start(icon, null)
+
+    private fun start(icon: View, landing: Landing?) {
         if (landing == null && labelHidden[icon] == null) return
         end(icon, "replaced")
         val h = Held(icon, landing, System.nanoTime())
@@ -107,6 +111,9 @@ internal object IconHandover {
     fun restore(icon: View) {
         if (labelHidden.remove(icon) != null) setLabel(icon, 1f)
     }
+
+    /** [icon] back on its slot now, its label shown (a cut close's icon flies to it alone). */
+    fun drop(icon: View) = end(icon, "icon flight")
 
     /** Every icon back on its slot now (the home screen is taken elsewhere: a launch, a drag, a page). */
     fun endAll(reason: String) {
