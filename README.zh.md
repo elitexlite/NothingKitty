@@ -159,6 +159,7 @@
 ## 安装
 
 1. 从 [Releases](https://github.com/kev1nweng/NothingKit/releases) 下载并安装 APK。
+   GitHub 下载慢的话，可以用[备用下载](https://dl.kev1nweng.space/nothingkit/NothingKit-latest.apk)（始终是最新版 APK）。
 2. 在 Vector 里启用模块，勾选推荐作用域：SystemUI、Nothing Launcher、设置和系统框架。
 3. 重启手机，然后在 NothingKit 里打开需要的功能。
 
