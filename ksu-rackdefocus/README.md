@@ -51,11 +51,15 @@ adb reboot
 
 `post-fs-data.sh` mounts every boot, only over the SurfaceFlinger whose SHA-256 it was built from
 (after an OTA it logs the mismatch and the boot is stock; rebuild). Before mounting it creates
-`/data/adb/nk_rackdefocus/pending`; `service.sh` removes it once boot has completed and the same SF
-process has been up for 60 s. A boot that finds `pending` still there (the last patched boot never
-got that far, or SF restarted) creates `disable` and stays stock. Turn it off with
+`/data/adb/nk_rackdefocus/pending`; `service.sh` removes it as soon as boot has completed with the
+patched SF, if SF never restarted on the way (its process started within 3 s of init's first start,
+`ro.boottime.surfaceflinger`). A boot that finds `pending` still there (the last patched boot never
+completed) creates `disable` and stays stock. For the rest of a patched boot `service.sh` checks
+SF's pid every 30 s; a restart (a crash: nothing restarts SF on purpose) creates `disable` for the
+next boot. Reboots after boot completed never count (0.7 and earlier waited 60 s with SF up, so
+any reboot in that minute disabled the module). Turn it off with
 `touch /data/adb/nk_rackdefocus/disable`, back on with `rm` (next boot). The log is
-`/data/adb/nk_rackdefocus/log`. Rebooting within a minute of boot completing also disables it.
+`/data/adb/nk_rackdefocus/log`.
 
 Notes:
 - A patched boot also sets `debug.renderengine.backend=skiavkthreaded`: RenderEngine on Vulkan

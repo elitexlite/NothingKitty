@@ -24,6 +24,39 @@ class SwipeLinkTest {
         assertFalse("the app is on top", s.takesAfterFinishToApp(160 * ms, true, false))
     }
 
+    /** The handoff trace at 888959–889548: a finish back to the app, then a launch and a close, then a swipe 589 ms later. */
+    @Test
+    fun aFinishBackToTheAppIsForgottenOnceSomethingElseHappened() {
+        for (later in listOf(Ev.LAUNCH_STARTED, Ev.CLOSE_STARTED, Ev.HOME_SWIPE_START)) {
+            val s = SwipeLink()
+            s.at(100, Ev.RECENTS_FINISH_SENT, flag = false)
+            s.at(200, later)
+            assertFalse("$later", s.mayTake(300 * ms))
+            assertFalse("$later", s.takesAfterFinishToApp(300 * ms, true, false))
+            assertFalse("$later", s.holdsStart(300 * ms))
+        }
+        val s = SwipeLink()
+        s.at(100, Ev.RECENTS_FINISH_SENT, flag = false)
+        s.at(250, Ev.RECENTS_FINISH_SENT, flag = true)
+        assertFalse("a finish to the launcher since", s.takesAfterFinishToApp(300 * ms, true, false))
+        val u = SwipeLink()
+        u.at(100, Ev.RECENTS_FINISH_SENT, flag = false)
+        u.at(200, Ev.APP_SWIPE_START)
+        assertFalse("an app swipe of the host's own since", u.takesAfterFinishToApp(300 * ms, true, false))
+    }
+
+    @Test
+    fun aTakenGestureKeepsItsHoldAndUsesTheFinishUp() {
+        val s = SwipeLink()
+        s.at(100, Ev.RECENTS_FINISH_SENT, flag = false)
+        assertTrue(s.takesAfterFinishToApp(120 * ms, true, false))
+        s.take(120 * ms)
+        s.at(140, Ev.APP_SWIPE_START)
+        assertTrue("its start still waits for the finish", s.holdsStart(150 * ms))
+        s.at(400, Ev.HANDLER_INVALIDATED)
+        assertFalse("used up", s.takesAfterFinishToApp(410 * ms, true, false))
+    }
+
     @Test
     fun aFinishToTheLauncherIsNotOne() {
         val s = SwipeLink()

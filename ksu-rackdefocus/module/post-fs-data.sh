@@ -1,8 +1,9 @@
 #!/system/bin/sh
 # Mounts the patched SurfaceFlinger every boot, guarded: `pending` is created before mounting and
-# removed by service.sh once the boot has completed with SF stable. If a boot finds it still there,
-# the last patched boot never got that far, so the module disables itself (`disable`) and this boot
-# is stock. Never mounts over a SurfaceFlinger other than the exact build it was patched from, so an
+# removed by service.sh as soon as the boot has completed with SF never restarted. If a boot finds
+# it still there, the last patched boot never completed (SF crash-looping or the boot stuck), so the
+# module disables itself (`disable`) and this boot is stock. service.sh also disables it when SF
+# restarts later in a patched boot. Never mounts over a SurfaceFlinger other than the exact build it was patched from, so an
 # OTA just falls back to stock.
 MODDIR=${0%/*}
 STATE=/data/adb/nk_rackdefocus

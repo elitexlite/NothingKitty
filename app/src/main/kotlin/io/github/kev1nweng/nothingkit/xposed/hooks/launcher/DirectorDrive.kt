@@ -93,6 +93,9 @@ internal object DirectorDrive {
 
     fun isOn(): Boolean = on
 
+    /** The core hides the icons for a quick switch ([Home.quickSwitching]). */
+    fun quickSwitching(): Boolean = on && ::home.isInitialized && home.quickSwitching()
+
     /**
      * §8.3: every channel back to the host at once (held calls replayed, our writes undone), the
      * drive off for the rest of the process. Never throws.
@@ -104,7 +107,9 @@ internal object DirectorDrive {
         runCatching { releaseScale() }
         runCatching { releaseAttach() }
         runCatching { releaseLiveTile() }
-        runCatching { CardsRise.apply(recents, 0f) }
+        runCatching { CardsPose.release() }
+        runCatching { CardsContinuity.release() }
+        runCatching { RecentsFade.release() }
         runCatching { WindowModeTip.drive(0f, false) }
         runCatching { HomeDim.clear() }
         runCatching { LauncherBlurGate.reapply() }
@@ -137,7 +142,13 @@ internal object DirectorDrive {
         runCatching { ctx.deoptimize(m) }
         runCatching { gateLiveTile(ctx) }.onFailure { ctx.logError("TRACE M live tile gate", it) }
         runCatching { guardRawScale(ctx) }.onFailure { ctx.logError("TRACE M raw scale guard", it) }
-        runCatching { CardsRise.install(ctx) }.onFailure { ctx.logError("Recents cards don't rise", it) }
+        runCatching { CardsPose.install(ctx) }.onFailure { ctx.logError("Recents cards keep the host's pose (no rise, no smoothing)", it) }
+        runCatching { CardsContinuity.install(ctx) }.onFailure { ctx.logError("Recents cards drawn where the host puts them (no continuity)", it) }
+        runCatching { ThumbnailHold.install(ctx) }.onFailure { ctx.logError("Recents thumbnails clear as the host binds them", it) }
+        runCatching { RecentsFade.install(ctx) }.onFailure { ctx.logError("Recents hidden as the host sets it", it) }
+        runCatching { RecentsScrollHold.install(ctx) }.onFailure { ctx.logError("Gesture window placed from a stale page layout", it) }
+        runCatching { HomeQuickSwitchFade.install(ctx) }.onFailure { ctx.logError("Quick switch from home keeps the host's fade", it) }
+        runCatching { SwipeRubberBand.install(ctx) }.onFailure { ctx.logError("Swipe past overview keeps AOSP's resistance", it) }
         runCatching { OverviewResistRelease.install(ctx) }.onFailure { ctx.logError("Recents release keeps the host's curve", it) }
         @Suppress("UNCHECKED_CAST")
         adjacentOffset = runCatching {
@@ -257,7 +268,9 @@ internal object DirectorDrive {
         val goal = (HomeDim.flightCover() ?: channel).let {
             if (HomeDim.flightClosing() && !last.isNaN() && blurValid && it > last) last else it
         }
-        val dt = ((now - blurShownNanos) / 1e9).coerceIn(0.0, 0.05)
+        // At most a frame: not called while a drag holds the blur, the first frame of a flight
+        // otherwise took the whole lag at once (90 → 49 px at a close's release).
+        val dt = ((now - blurShownNanos) / 1e9).coerceIn(0.0, 1.0 / 60)
         blurShownNanos = now
         val shown = if (last.isNaN() || !blurValid) goal else (goal + (last - goal) * kotlin.math.exp(-dt / BLUR_BIND_TAU)).toFloat()
         blurShown = if (kotlin.math.abs(shown - goal) < 0.002f) goal else shown
@@ -281,7 +294,9 @@ internal object DirectorDrive {
     fun blurFor(host: Float): Float {
         hostBlur = host
         val d = home.director.demand
-        if (on && !home.ownsBlur && !blurOut.isNaN() && kotlin.math.abs(host - blurOut) > BLUR_JUMP && d != HomeDemand.HOLD && !LauncherBlurGate.hostState) {
+        if (on && !home.ownsBlur && !blurOut.isNaN() && kotlin.math.abs(host - blurOut) > BLUR_JUMP && d != HomeDemand.HOLD && !LauncherBlurGate.hostState &&
+            !HomeQuickSwitchFade.scrubbing
+        ) {
             val from = blurOut
             home.claimBlur(from.toDouble())
             appliedBlur = from
@@ -508,6 +523,7 @@ internal object DirectorDrive {
             // which only fires from a frame: idle, a record no event names kept the home screen
             // Away (blurred and dimmed at rest) until the next gesture.
             home.director.recordCount > 0 || LauncherBlurGate.timedClear
+        if (!active) runCatching { StatusBarCover.rest() }
         if (active) wake() else LauncherTrace.write("M idle after $frames frames layer=${HomeLayer.showing()} want=$layerWant d=${home.director.demand} blur=${LauncherBlurGate.blurFraction()} scale=${workspace?.let { HomeScalePresenter.shown(it) }}/${hotseat?.let { HomeScalePresenter.shown(it) }}")
         frames = if (active) frames + 1 else 0
     }

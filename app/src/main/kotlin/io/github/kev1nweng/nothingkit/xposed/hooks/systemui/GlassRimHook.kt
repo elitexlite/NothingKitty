@@ -15,7 +15,8 @@ import java.lang.reflect.Proxy
  * AOSP QS tiles (with the AOSP quick settings feature) get theirs here: `TileKt.TileExpandable`
  * takes the tile's animated shape and its outer modifier, which gets a `drawWithContent` drawing
  * the rim along that shape's outline after the tile. Nothing's brightness slider
- * (`NTBrightnessCapsule`, QS and QQS) gets one around its capsule, centered in the composable.
+ * (`NTBrightnessCapsule`, QS and QQS) gets one around its capsule, centered in the composable,
+ * and the bouncer's PIN pad buttons one along their animated rounded rect.
  */
 object GlassRimHook : Hook {
     override val feature = Features.GLASS_RIM
@@ -28,6 +29,7 @@ object GlassRimHook : Hook {
             runCatching { hookTiles(ctx) }.onFailure { ctx.logError("Glass rim: QS tiles get none", it) }
             runCatching { hookBrightness(ctx) }.onFailure { ctx.logError("Glass rim: brightness slider gets none", it) }
             runCatching { hookNotificationScrim(ctx) }.onFailure { ctx.logError("Glass rim: notification scrim gets none", it) }
+            runCatching { hookPinPad(ctx) }.onFailure { ctx.logError("Glass rim: PIN pad gets none", it) }
         }
         ctx.log("Glass rim on")
     }
@@ -161,7 +163,8 @@ object GlassRimHook : Hook {
 
     /**
      * The shade's notification scrim (the panel below QQS): `NotificationsKt`'s
-     * `NestedScrollingNotificationPanel` composes it in its `$lambda$108` as a `Box` with a
+     * `NestedScrollingNotificationPanel` composes it in one of its lambdas (`$lambda$108` on 2609,
+     * `$lambda$137` on 2611; found by its parameters, the names change with each build) as a `Box` with a
      * `graphicsLayer` (rounded `shape`, clip; Nothing wraps it in `NtRevealClipShape` while it is
      * revealed), an alpha layer and the scrim color (first argument: whether a background is drawn).
      * That `Box` gets the rim along the layer's shape; the shape lambda's last write is kept.
@@ -170,8 +173,22 @@ object GlassRimHook : Hook {
     private fun hookNotificationScrim(ctx: HookContext) {
         val kt = ctx.findClassOrNull("com.android.systemui.notifications.ui.composable.NotificationsKt")
             ?: return ctx.log("Glass rim: no notification scrim")
-        val content = kt.declaredMethods.single { it.name == "NestedScrollingNotificationPanel_9p7zbzI\$lambda\$108" }
-        val shapeLambda = kt.declaredMethods.single { it.name == "NestedScrollingNotificationPanel_9p7zbzI\$lambda\$108\$lambda\$103\$lambda\$102" }
+        val contentScope = ctx.findClass("com.android.compose.animation.scene.ContentScope")
+        val layerScope = ctx.findClass("androidx.compose.ui.graphics.GraphicsLayerScope")
+        val panel = Regex("NestedScrollingNotificationPanel_[\\w-]+\\\$lambda\\\$\\d+")
+        // The panel's content lambda: (drawBackground: Boolean, viewModel, key, …, contentScope, …).
+        val content = kt.declaredMethods.filter { m ->
+            val p = m.parameterTypes
+            panel.matches(m.name) && p.size > 8 && p[0] == Boolean::class.javaPrimitiveType &&
+                p[1].name.endsWith(".NotificationsPlaceholderViewModel") && contentScope in p
+        }.singleOrNull() ?: return ctx.logError("Glass rim: notification scrim's panel lambda not found")
+        // Its graphicsLayer block that sets the rounded shape: (…, contentScope, …, GraphicsLayerScope).
+        val shapeLambda = kt.declaredMethods.filter { m ->
+            val p = m.parameterTypes
+            m.name.startsWith(content.name + "\$lambda\$") && p.isNotEmpty() && p.last() == layerScope && contentScope in p
+        }.singleOrNull() ?: return ctx.logError("Glass rim: notification scrim's shape lambda not found")
+        val contentSceneArg = content.parameterTypes.indexOf(contentScope)
+        val shapeSceneArg = shapeLambda.parameterTypes.indexOf(contentScope)
         val modifierClass = ctx.findClass("androidx.compose.ui.Modifier")
         val composer = ctx.findClass("androidx.compose.runtime.Composer")
         val box = ctx.findClass("androidx.compose.foundation.layout.BoxKt")
@@ -197,7 +214,7 @@ object GlassRimHook : Hook {
         // (f2, f3, contentScope, z2, viewModel, f, state, state2, GraphicsLayerScope)
         ctx.module.hook(shapeLambda).intercept { chain ->
             val result = chain.proceed()
-            runCatching { setValue.invoke(stateOf(chain.getArg(2)!!), getShape.invoke(chain.args.last())) }
+            runCatching { setValue.invoke(stateOf(chain.getArg(shapeSceneArg)!!), getShape.invoke(chain.args.last())) }
             result
         }
         // The scrim's top in the window (its onPlaced reports it to the view model), so the side
@@ -219,7 +236,7 @@ object GlassRimHook : Hook {
         // (drawBackground, viewModel, key, f, state, f2, f3, contentScope, …)
         ctx.module.hook(content).intercept { chain ->
             if (chain.getArg(0) != true) return@intercept chain.proceed()
-            val scene = chain.getArg(7) ?: return@intercept chain.proceed()
+            val scene = chain.getArg(contentSceneArg) ?: return@intercept chain.proceed()
             val viewModel = chain.getArg(1) ?: return@intercept chain.proceed()
             val shape = stateOf(scene)
             val top = topOf(viewModel)
@@ -237,6 +254,58 @@ object GlassRimHook : Hook {
             chain.proceed(args)
         }
         ctx.log("Glass rim on the notification scrim")
+    }
+
+    /**
+     * The bouncer's PIN pad: each button (digits, backspace, enter) is `PinBouncerKt.PinPadButton`,
+     * whose `drawBehind` lambda `(color: State<Color>, cornerFraction: State<Float>, DrawScope)` fills
+     * a rounded rect with the button's animated color and a corner radius of fraction × height (a
+     * circle at rest, a rounded square while pressed). The rim follows it, faded only by a fill below
+     * 10% alpha (transparent fills get none: Nothing's own digits without `BOUNCER_PIN_PAD_STYLE`). Found by its
+     * parameters: the lambda's numbers change with each build.
+     */
+    private fun hookPinPad(ctx: HookContext) {
+        val kt = ctx.findClassOrNull("com.android.systemui.bouncer.ui.composable.PinBouncerKt")
+            ?: return ctx.log("Glass rim: no PIN pad")
+        val state = ctx.findClass("androidx.compose.runtime.State")
+        val drawScope = ctx.findClass("androidx.compose.ui.graphics.drawscope.DrawScope")
+        val fill = kt.declaredMethods.filter {
+            it.name.startsWith("PinPadButton") && it.name.contains("\$lambda\$") &&
+                it.parameterTypes.contentEquals(arrayOf(state, state, drawScope))
+        }.singleOrNull() ?: return ctx.logError("Glass rim: PIN pad button's background lambda not found")
+        val getValue = state.getMethod("getValue")
+        val color = ctx.findClass("androidx.compose.ui.graphics.Color")
+        val unbox = color.getMethod("unbox-impl")
+        val alphaOf = color.getMethod("getAlpha-impl", Long::class.javaPrimitiveType)
+        val getSize = drawScope.getMethod("getSize-NH-jbRc")
+        val getDrawContext = drawScope.getMethod("getDrawContext")
+        val getCanvas = ctx.findClass("androidx.compose.ui.graphics.drawscope.DrawContext").getMethod("getCanvas")
+        val nativeCanvas = ctx.findClass("androidx.compose.ui.graphics.AndroidCanvas_androidKt")
+            .getMethod("getNativeCanvas", ctx.findClass("androidx.compose.ui.graphics.Canvas"))
+        val getDensity = ctx.findClass("androidx.compose.ui.unit.Density").getMethod("getDensity")
+        val radii = FloatArray(8)
+        var failed = false
+        ctx.module.hook(fill).intercept { chain ->
+            val result = chain.proceed()
+            runCatching {
+                // Glass fills are faint (`BouncerPinPadStyleHook`'s digits: white at 15%): the rim is
+                // full from 10% and only fades with a button fading out to transparent.
+                val alpha = ((alphaOf.invoke(null, unbox.invoke(getValue.invoke(chain.getArg(0)))) as Float) / 0.1f).coerceAtMost(1f)
+                if (alpha <= 0f) return@runCatching
+                val scope = chain.getArg(2)!!
+                val size = getSize.invoke(scope) as Long
+                val w = java.lang.Float.intBitsToFloat((size ushr 32).toInt())
+                val h = java.lang.Float.intBitsToFloat(size.toInt())
+                radii.fill(((getValue.invoke(chain.getArg(1)) as Float) * h).coerceAtMost(minOf(w, h) / 2f))
+                val canvas = nativeCanvas.invoke(null, getCanvas.invoke(getDrawContext.invoke(scope))) as android.graphics.Canvas
+                GlassRim.draw(canvas, getDensity.invoke(scope) as Float, GlassRim.isDarkSystem(), 0f, 0f, w, h, radii, alpha)
+            }.onFailure {
+                if (!failed) ctx.logError("Glass rim on the PIN pad failed", it)
+                failed = true
+            }
+            result
+        }
+        ctx.log("Glass rim on the PIN pad")
     }
 
     /**

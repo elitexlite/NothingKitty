@@ -1,6 +1,5 @@
 package io.github.kev1nweng.nothingkit.xposed.hooks.launcher
 
-import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -115,6 +114,17 @@ internal object HomeLayer {
                 chain.proceed()
             }
         }.onFailure { ctx.logError("Home layer: no region dispatch hook (hand-backs hold the layer's regions 100 ms)", it) }
+        // A widget a close lands on is drawn by the window (a ghost in `FloatingWidgetView`) until
+        // the flight's end removes the ghost and shows the widget again, which the layer draws:
+        // the window's frame without the ghost reached the screen a frame before the layer's with
+        // the widget (one frame with no widget at all): the two frames go as one ([syncGhostRemoval]).
+        runCatching {
+            val removeGhost = Class.forName("android.view.GhostView").getMethod("removeGhost", View::class.java)
+            ctx.module.hook(removeGhost).intercept { chain ->
+                val v = chain.getArg(0) as? View
+                if (v != null && shown && underHome(v)) syncGhostRemoval(v) { chain.proceed() } else chain.proceed()
+            }
+        }.onFailure { ctx.logError("Home layer: ghost removal not watched (a widget flown home is gone for a frame)", it) }
         on = true
         ctx.log("Home layer on")
     }
@@ -162,7 +172,30 @@ internal object HomeLayer {
     }
 
     /** Whether [view]'s card is drawn by the layer, which sets its region (its window region is not drawn). */
-    fun drawnByLayer(view: View): Boolean = frost == 2 && underHome(view)
+    fun drawnByLayer(view: View): Boolean = frost == 2 && underHome(view) && !ghosted(view)
+
+    /**
+     * Whether [view] is drawn through a `GhostView`: a widget a launch / close flies from or to
+     * is hidden (transition visibility) and drawn by the window's `FloatingWidgetView`, fading in
+     * after a close lands. The layer skips it as hidden, so the window's region, which follows the
+     * ghost and its fade-in, is the one (counted as the layer's, it had no region until the widget
+     * was shown again ≈400 ms after the landing, then came on at full).
+     */
+    private fun ghosted(view: View): Boolean {
+        val field = ghostField ?: return false
+        var v: View? = view
+        while (v != null && v !== workspace && v !== hotseat) {
+            if (field.get(v) != null) return true
+            v = v.parent as? View
+        }
+        return false
+    }
+
+    private val ghostField: java.lang.reflect.Field? by lazy {
+        runCatching { View::class.java.getDeclaredField("mGhostView").apply { isAccessible = true } }
+            .onFailure { ctx.logError("Home layer: no View.mGhostView (widgets flying home get no blur on the layer's watch)", it) }
+            .getOrNull()
+    }
 
     /** The views the layer draws from (their own and their ancestors' alpha / visibility are skipped). */
     fun frostAlphaRoot(view: View): Boolean {
@@ -372,7 +405,10 @@ internal object HomeLayer {
         }
         val px = x + ws.pivotX
         val py = y + ws.pivotY
-        val a = followAlpha(if (shown) 1f - 0.4f * DirectorDrive.cardsShown() else 1f, shown)
+        // A quick switch hides the icons (the core's HomeAlpha): the blur is under the live tile
+        // alone then, and the layer showed them sharp between the cards.
+        val goal = if (!shown) 1f else if (DirectorDrive.quickSwitching()) 0f else 1f - 0.4f * DirectorDrive.cardsShown()
+        val a = followAlpha(goal, shown)
         if (alphaShown != alphaGoal) d.postInvalidateOnAnimation()
         val surfacesChanged = surfacesChanged()
         var regions = placeRegions(d.width, s, px, py)
@@ -392,19 +428,7 @@ internal object HomeLayer {
         if (!surfacesChanged && !regionsChanged && placedBase === base && placedCarrier === carrier && sentShown == shown && s == lastScale && a == lastAlpha && px == lastPx && py == lastPy) return
         val t = SurfaceControl.Transaction()
         if (surfacesChanged) if (shown) moveSurfaces(t, sc) else restoreSurfaces(t)
-        if (placedBase !== base || placedCarrier !== carrier) {
-            // Under the surface that carries the blur, so it blurs the icons: the window, or
-            // overview's live tile (the app's task, under the whole launcher window).
-            t.reparent(sc, base)
-            if (carrier === base) t.setLayer(sc, -2) else setRelativeLayer.invoke(t, sc, carrier, -2)
-            regionSurface?.takeIf { it.isValid }?.let { rs ->
-                t.reparent(rs, base)
-                if (carrier === base) t.setLayer(rs, -3) else setRelativeLayer.invoke(t, rs, carrier, -3)
-            }
-            LauncherTrace.write("H layer under ${if (carrier === base) "window" else carrier}")
-            placedBase = base
-            placedCarrier = carrier
-        }
+        if (placedBase !== base || placedCarrier !== carrier) placeUnder(t, sc, base, carrier, "")
         t.setScale(sc, s, s)
         t.setPosition(sc, px - s * px, py - s * py)
         t.setAlpha(sc, a)
@@ -424,6 +448,36 @@ internal object HomeLayer {
         lastPy = py
         sentShown = shown
         withFrame(d, t)
+    }
+
+    /**
+     * Under the surface that carries the blur, so it blurs the icons: the window, or overview's
+     * live tile (the app's task, under the whole launcher window).
+     */
+    private fun placeUnder(t: SurfaceControl.Transaction, sc: SurfaceControl, base: SurfaceControl, carrier: SurfaceControl, how: String) {
+        t.reparent(sc, base)
+        if (carrier === base) t.setLayer(sc, -2) else setRelativeLayer.invoke(t, sc, carrier, -2)
+        regionSurface?.takeIf { it.isValid }?.let { rs ->
+            t.reparent(rs, base)
+            if (carrier === base) t.setLayer(rs, -3) else setRelativeLayer.invoke(t, rs, carrier, -3)
+        }
+        LauncherTrace.write("H layer under ${if (carrier === base) "window" else carrier}$how")
+        placedBase = base
+        placedCarrier = carrier
+    }
+
+    /**
+     * The blur changes carrier (`setupBlurSurface`: overview's live tile ends or begins) in [t],
+     * which the depth controller applies at once or with the next frame: the layer moves in it.
+     * Moved with the launcher's next frame instead, it sat a frame under the old carrier while
+     * the new one blurred (the home screen's brightness flickered as recents began to leave).
+     */
+    fun followCarrier(t: SurfaceControl.Transaction) {
+        if (!on || placedBase == null) return
+        val sc = surface?.takeIf { it.isValid } ?: return
+        val (base, carrier) = LauncherBlurGate.blurCarrier() ?: return
+        if (placedBase === base && placedCarrier === carrier) return
+        placeUnder(t, sc, base, carrier, " (with the blur)")
     }
 
     private val regionMatrix = android.graphics.Matrix()
@@ -610,12 +664,12 @@ internal object HomeLayer {
     private val updateBoundsLayer by lazy {
         vriClass.getDeclaredMethod("updateAndGetBoundsLayer", SurfaceControl.Transaction::class.java).apply { isAccessible = true }
     }
-    @SuppressLint("BlockedPrivateApi")
-    private fun findUpdateRelativeZ() =
-        android.view.SurfaceView::class.java.getDeclaredMethod("updateRelativeZ", SurfaceControl.Transaction::class.java)
-            .apply { isAccessible = true }
+    private val updateRelativeZ by lazy { updateRelativeZMethod() }
 
-    private val updateRelativeZ by lazy(::findUpdateRelativeZ)
+    // Runs in the launcher, where the framework lifts the hidden-API checks for the module.
+    @android.annotation.SuppressLint("BlockedPrivateApi")
+    private fun updateRelativeZMethod() =
+        android.view.SurfaceView::class.java.getDeclaredMethod("updateRelativeZ", SurfaceControl.Transaction::class.java).apply { isAccessible = true }
 
     /**
      * The views the layer draws: each on-screen page's children and the hotseat's, with their
@@ -666,6 +720,32 @@ internal object HomeLayer {
         return false
     }
 
+    /**
+     * The window's next frame (the ghost gone) and the layer's (the widget shown again) are
+     * applied as one transaction. Both are invalidated here, so both draw this frame.
+     */
+    private fun syncGhostRemoval(v: View, remove: () -> Any?): Any? {
+        val window = decor?.rootSurfaceControl
+        val layer = proxy?.rootSurfaceControl
+        if (window == null || layer == null) return remove()
+        val group = android.window.SurfaceSyncGroup("NothingKit home layer ghost")
+        group.add(window, null)
+        group.add(layer, null)
+        try {
+            return remove()
+        } finally {
+            // Never left unready: the window's frames would wait for it.
+            runCatching {
+                (v.parent as? View)?.invalidate()
+                v.invalidate()
+                redraw()
+                decor?.invalidate()
+            }.onFailure { fail(it) }
+            group.markSyncReady()
+            LauncherTrace.write("H ghost removed: synced frames")
+        }
+    }
+
     /** A page of the workspace or the hotseat: what the layer draws the children of. */
     private fun covers(v: View): Boolean = v === hotseat || (v.parent != null && v.parent === workspace)
 
@@ -703,7 +783,7 @@ internal object HomeLayer {
     }
 
     private fun sendOnFrame(vri: Any, t: SurfaceControl.Transaction) {
-        val callback = java.lang.reflect.Proxy.newProxyInstance(frameCallbackClass.classLoader, arrayOf(frameCallbackClass)) { proxy, m, args ->
+        val callback = frameCallbackCtor.newInstance(java.lang.reflect.InvocationHandler { proxy, m, args ->
             when (m.name) {
                 "onFrameDraw" -> {
                     mergeWithNext.invoke(vri, t, args!!.last() as Long)
@@ -714,12 +794,19 @@ internal object HomeLayer {
                 "toString" -> "NothingKit home layer frame"
                 else -> null
             }
-        }
+        })
         registerRtFrame.invoke(vri, callback)
     }
 
     private val vriClass by lazy { Class.forName("android.view.ViewRootImpl") }
     private val frameCallbackClass by lazy { Class.forName("android.graphics.HardwareRenderer\$FrameDrawingCallback") }
+
+    // The proxy class's constructor, looked up once (`newProxyInstance` looked it up per frame).
+    @Suppress("DEPRECATION")
+    private val frameCallbackCtor by lazy {
+        java.lang.reflect.Proxy.getProxyClass(frameCallbackClass.classLoader, frameCallbackClass)
+            .getConstructor(java.lang.reflect.InvocationHandler::class.java)
+    }
     private val getViewRoot by lazy { View::class.java.getDeclaredMethod("getViewRootImpl").apply { isAccessible = true } }
     private val registerRtFrame by lazy { vriClass.getDeclaredMethod("registerRtFrameCallback", frameCallbackClass).apply { isAccessible = true } }
     private val mergeWithNext by lazy {

@@ -82,6 +82,8 @@ class LucentBlur(
         var fadeStart = -1L
         /** The fade-in's factor as last applied: the rim drawn over the tint fades with the region. */
         var fade = 1f
+        /** [drawnElsewhere] at the last [apply]. */
+        var elsewhere = false
         /** Uptime ms a rim-only fade-in began ([appear]); -1: none. */
         var rimStart = -1L
         /** The rim's strength as the owner's display list last drew it. */
@@ -175,6 +177,13 @@ class LucentBlur(
                     var v: View? = blur.owner.get() ?: continue
                     while (v != null && v !== root) v = v.parent as? View
                     if (v == null) continue
+                    // Drawn by another surface now (the home layer under a close's landing), which
+                    // places the region from this entry before it draws the card again: removed, the
+                    // widget had no blur for a frame. That surface's region is not the lost one.
+                    if (blur.owner.get()?.let { drawnElsewhere?.invoke(it) } == true) {
+                        blur.owner.get()?.invalidate()
+                        continue
+                    }
                     blurs.remove(frosted)
                     frosted.invalidateSelf()
                     blur.owner.get()?.invalidate()
@@ -322,11 +331,14 @@ class LucentBlur(
                     continue
                 }
                 if (!view.isAttachedToWindow) continue
+                val wasClear = blur.alpha <= 0
                 if (apply(frosted, blur, view, passAlpha)) frosted.invalidateSelf()
                 // The region's alpha needs no redraw, the rim does; and the launcher's cards have
                 // no View callback, so invalidateSelf reaches nobody (the rim stayed as last drawn:
-                // full, from the first frame of a fade-in).
-                if (rimOf(blur) != blur.drawnRim) view.invalidate()
+                // full, from the first frame of a fade-in). Nor does a clear region: the blur
+                // drawable skips drawing at alpha 0, so recorded then it has no region until the
+                // card is recorded again (through its ghost, for a widget flying home).
+                if (rimOf(blur) != blur.drawnRim || (wasClear && blur.alpha > 0)) invalidateDrawn(view)
             }
         } finally {
             passAlpha.clear()
@@ -336,11 +348,28 @@ class LucentBlur(
 
     /** Sets the region's alpha / radius; true if they changed. [memo]: see [passAlpha]. */
     private fun apply(frosted: Drawable, blur: Blur, view: View, memo: java.util.IdentityHashMap<View, Float>?): Boolean {
+        val elsewhere = drawnElsewhere?.invoke(view) == true
+        if (elsewhere != blur.elsewhere) {
+            blur.elsewhere = elsewhere
+            // The card's display list holds the blur drawable only if it was recorded while the
+            // window drew it: re-record it (a widget flying home is drawn by a ghost that does not
+            // re-record it on its own, and recorded under the home layer it never blurred there).
+            invalidateDrawn(view)
+        }
         // Drawn by another surface that sets the card's region itself: this one is cleared at
         // once (no fade state touched, so it is back in full when the window draws the card
         // again). Its node, still drawn by that surface's tree until re-recorded, placed it there
         // for a frame or two at that tree's (unscaled) place, over the other's.
-        if (drawnElsewhere?.invoke(view) == true) {
+        if (elsewhere) {
+            // Shown meanwhile, by the other surface: handed back, the card goes on in full. A
+            // fade-in state left from before (the icons hidden under an app) faded the window's
+            // region in from 0 at a hand-back at rest, while the other surface's regions were
+            // already gone: the frosted cards showed nearly clear for ≈150 ms.
+            blur.shown = true
+            blur.fadeStart = -1
+            // The rim (drawn with the card, in whichever tree draws it) follows the fade: left at
+            // a hidden card's 0 it was missing on the layer and popped in at the hand-back.
+            blur.fade = 1f
             val r = if (suppressed) 0 else radius
             if (blur.alpha == 0 && blur.radius == r) return false
             blur.alpha = 0
@@ -439,6 +468,23 @@ class LucentBlur(
         }
         chain.clear()
         return above.coerceIn(0f, 1f)
+    }
+
+    /**
+     * Invalidates [view] and, if a `GhostView` draws it, the ghosted ancestor (a ghost re-records
+     * its view's display list only when that view itself is invalidated).
+     */
+    private fun invalidateDrawn(view: View) {
+        view.invalidate()
+        var v: View? = view.parent as? View
+        while (v != null) {
+            val ghost = try { ghostView?.get(v) } catch (_: IllegalAccessException) { null }
+            if (ghost != null) {
+                v.invalidate()
+                return
+            }
+            v = v.parent as? View
+        }
     }
 
     private val ghostView = runCatching { field(View::class.java, "mGhostView") }.getOrNull()

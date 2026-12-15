@@ -1,6 +1,5 @@
 package io.github.kev1nweng.nothingkit.xposed.hooks.systemui
 
-import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -53,7 +52,8 @@ object AodWakeLeanHook : Hook {
      * Hooking the check costs as much again (Vector's callback per message), so the reporter is
      * taken off it once instead: the answer still comes from the same lists and target SDK.
      */
-    @SuppressLint("BlockedPrivateApi")
+    // Runs in SystemUI, where the framework lifts the hidden-API checks for the module.
+    @android.annotation.SuppressLint("BlockedPrivateApi")
     private fun hookLooperCompat(ctx: HookContext) {
         runCatching {
             val compat = Class.forName("android.compat.Compatibility")

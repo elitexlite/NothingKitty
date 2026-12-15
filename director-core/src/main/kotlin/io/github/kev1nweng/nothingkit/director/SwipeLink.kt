@@ -42,7 +42,15 @@ class SwipeLink {
             Ev.RECENTS_FINISH_SENT -> if (!e.flag) {
                 toAppSentAt = e.time
                 toAppCommitted = false
+            } else {
+                forgetFinishToApp()
             }
+            // The home screen was in front since, or was told to be: the launcher resumed without
+            // focus is no longer that finish's. Rapid sequences fit a whole launch and close
+            // inside [TAKE_WINDOW_NANOS], and the swipe after them was taken as the app's: its
+            // recents animation had no app to animate, WM cancelled it, the window never moved and
+            // the release sent the home intent.
+            Ev.LAUNCH_STARTED, Ev.CLOSE_STARTED, Ev.HOME_SWIPE_START -> forgetFinishToApp()
             Ev.RECENTS_FINISH_COMMITTED -> toAppCommitted = true
             Ev.LAUNCHER_STOPPED -> launcherStoppedSince = e.time
             Ev.LAUNCHER_STARTED -> launcherStoppedSince = NEVER
@@ -56,17 +64,26 @@ class SwipeLink {
                 if (!taken) {
                     started = false
                     canceledBeforeStart = false
+                    // An app swipe the host started by itself since that finish.
+                    forgetFinishToApp()
                 }
                 takenAt = NEVER
             }
             Ev.RECENTS_ANIM_START -> if (active || takePending(e.time)) started = true
             Ev.RECENTS_ANIM_CANCELED, Ev.RECENTS_ANIM_FAILED -> recentsCanceled(e.time)
             Ev.HANDLER_INVALIDATED, Ev.LAUNCHER_DESTROYED, Ev.INIT -> {
+                // One finish back to an app, one taken gesture: its own end makes the next record.
+                if (taken) forgetFinishToApp()
                 active = false
                 taken = false
             }
             else -> {}
         }
+    }
+
+    private fun forgetFinishToApp() {
+        toAppSentAt = NEVER
+        toAppCommitted = true
     }
 
     /**

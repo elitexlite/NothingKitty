@@ -231,8 +231,7 @@ object QqsBrightnessHook : Hook {
      * them; now the slider moves over them first, so each tile is drawn only above the slider
      * capsule's outline extended downward: above its top edge and beside its two top rounded
      * corners (the capsule is translucent over the shade blur: nothing may show through it), using the live root positions of the tile and of whichever slider container drew last
-     * (a shared element draws in one scene only). Idle in QS the slider is below every row, so
-     * nothing is cut.
+     * (a shared element draws in one scene only). Idle, nothing is cut.
      * Any running transition re-runs the clip (its progress is read there), so collapsing
      * QS → Gone keeps it too.
      */
@@ -349,7 +348,14 @@ object QqsBrightnessHook : Hook {
         fun clipFor(tileCoords: () -> Any?) = lambda(cl, function1, "qsOnlyTileClip") { a ->
             val scope = a!![0]!!
             observeTransitions()
-            val capsule = sliderCapsule()
+            // Idle, the slider is below every row: no clip. Read here (snapshot state), so the
+            // tile redraws unclipped once a transition ends. Clipping from the slider that drew
+            // last read the shade's (QS tiles draw before the QS slider in the frame that settles,
+            // and which slider drew is no snapshot state): rows over the QQS slider's place stayed
+            // cut until each tile redrew for some other reason.
+            val idle = runCatching { !transitionClass.isInstance(getTransitionState.invoke(getLayoutState.invoke(shadeScope ?: return@runCatching false))) }
+                .getOrDefault(false)
+            val capsule = if (idle) null else sliderCapsule()
             val tile = tileCoords()
             if (capsule == null || tile == null || isAttached.invoke(tile) != true) {
                 drawContent.invoke(scope)
@@ -408,6 +414,8 @@ object QqsBrightnessHook : Hook {
             // Tile is a ContentScope extension: the receiver takes no default-mask bit, so the
             // modifier (parameter 7) is bit 6.
             val mask = args[15] as Int
+            // A restart passes the modifier it got last time: ours is in it already.
+            if (mask and (1 shl 6) == 0 && io.github.kev1nweng.nothingkit.xposed.util.ModifierChain.contains(args[7], ours)) return@intercept chain.proceed()
             args[7] = if (args[7] == null || mask and (1 shl 6) != 0) ours else then.invoke(args[7], ours)
             args[15] = mask and (1 shl 6).inv()
             chain.proceed(args)

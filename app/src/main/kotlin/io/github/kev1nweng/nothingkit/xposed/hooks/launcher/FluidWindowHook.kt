@@ -64,6 +64,15 @@ object FluidWindowHook : Hook {
         /** The last frame, on the target: drawn plain (the genie and its full-window crop off). */
         var ending = false
 
+        /** When the sink took its window ([dispatch]). */
+        var takenNanos = 0L
+
+        /**
+         * A newer flight writes its window: this one runs to its end (Nothing's end callbacks
+         * keep their order) but draws nothing ([dispatch]).
+         */
+        var superseded = false
+
         /** Its icon's bleed per side ([iconInset]; 0 for a folder, whose plate fills its rect). */
         var inset = 9f / 236f
 
@@ -164,6 +173,9 @@ object FluidWindowHook : Hook {
     }
 
     private fun watchFloatingIcons(ctx: HookContext) {
+        setIconVisible = runCatching {
+            ctx.findClass("com.android.launcher3.BubbleTextView").getMethod("setIconVisible", Boolean::class.javaPrimitiveType)
+        }.getOrNull()
         val floating = ctx.findClass("com.android.launcher3.views.FloatingIconView")
         floating.declaredMethods.filter { it.name == "getFloatingIconView" && java.lang.reflect.Modifier.isStatic(it.modifiers) }.forEach { m ->
             val viewArg = m.parameterTypes.indexOfFirst { it == android.view.View::class.java }
@@ -323,6 +335,7 @@ object FluidWindowHook : Hook {
         endedFlags = listOf("mRectXAnimEnded", "mRectYAnimEnded", "mRectScaleAnimEnded").map(::field)
         listeners = field("mOnUpdateListeners")
         maybeOnEnd = anim.getDeclaredMethod("maybeOnEnd").apply { isAccessible = true }
+        hookTargetRelease(ctx)
         listenerUpdate = ctx.findClass("com.android.quickstep.util.RectFSpringAnim\$OnUpdateListener")
             .getMethod("onUpdate", RectF::class.java, Float::class.javaPrimitiveType)
 
@@ -438,6 +451,7 @@ object FluidWindowHook : Hook {
         runCatching { DragFollow.install(ctx) }.onFailure { ctx.logError("Fluid window: the drag shows the finger as of the frame", it) }
         runCatching { DragCatchup.install(ctx) }.onFailure { ctx.logError("Fluid window: a swipe's first frame jumps to the finger", it) }
         runCatching { LauncherKeepSurface.install(ctx) }.onFailure { ctx.logError("Fluid window: the home screen is redrawn after apps", it) }
+        runCatching { WindowChannel.install(ctx) }.onFailure { ctx.logError("Fluid window: no window channel (our writes are applied directly)", it) }
         if (sfGenie) runCatching { watchFloatingIcons(ctx) }.onFailure { ctx.logError("Fluid window: folder flights keep the icon inset", it) }
         if (sfGenie && genieLocal && LauncherDirector.sink()) {
             runCatching { installSink(ctx) }.onFailure { ctx.logError("Fluid window: sink unavailable", it) }
@@ -485,6 +499,7 @@ object FluidWindowHook : Hook {
         }
 
         ctx.module.hook(anim.getDeclaredMethod("end")).intercept { chain ->
+            runCatching { hideCutClose(chain.thisObject) }.onFailure { ctx.logError("Fluid window: hide a cut close", it) }
             try {
                 chain.proceed()
             } finally {
@@ -680,8 +695,11 @@ object FluidWindowHook : Hook {
             }
             ctx.module.hook(start).intercept { chain ->
                 val result = chain.proceed()
-                runCatching { seamStart(chain.getArg(0) as SurfaceControl.Transaction, chain.getArg(1) as Array<*>) }
-                    .onFailure { ctx.logError("Fluid window: seam start failed", it) }
+                runCatching {
+                    val t = chain.getArg(0) as SurfaceControl.Transaction
+                    val targets = chain.getArg(1) as Array<*>
+                    seamStart(t, targets)
+                }.onFailure { ctx.logError("Fluid window: seam start failed", it) }
                 result
             }
         }.onFailure { ctx.logError("Fluid window: no seam start", it) }
@@ -975,7 +993,7 @@ object FluidWindowHook : Hook {
             IconLayer.releaseOrphan(t, icon)
             // Still on the task's own surface (no gesture took it): the fade ends there too.
             s.gap?.let { if (!it.startCommitted && !it.ended && it.sc.isValid) t.setAlpha(it.sc, 1f) }
-            t.apply()
+            WindowChannel.apply(t)
             LauncherTrace.write("W seam's icon goes at the fade's end")
         }, ms + 34L)
         return true
@@ -1029,6 +1047,9 @@ object FluidWindowHook : Hook {
      * is our own copy (the launcher releases the transition's). Every other surface this
      * transaction touches is cleared of any stretch.
      */
+    private const val TRANSIT_CLOSE = 2
+    private const val TRANSIT_TO_BACK = 4
+
     private fun seamFinish(info: Any, t: SurfaceControl.Transaction) {
         val s = seam
         val changes = info.javaClass.getMethod("getChanges").invoke(info) as? List<*> ?: return
@@ -1036,6 +1057,18 @@ object FluidWindowHook : Hook {
             val sc = change?.javaClass?.getMethod("getLeash")?.invoke(change) as? SurfaceControl ?: continue
             if (!sc.isValid) continue
             val task = change.javaClass.getMethod("getTaskInfo").invoke(change)
+            // A task going to the back: Nothing resets its alpha here but not its transform, so
+            // the old app stood plain at its last flight frame (a cut close: small, mid-air) over
+            // the next app until WM hid it, and flashed full screen as WM reset it. Hidden here;
+            // WM shows it again when it opens (its alpha is left alone: nobody resets that).
+            val mode = runCatching { change.javaClass.getMethod("getMode").invoke(change) as Int }.getOrDefault(0)
+            // Only an app window one of our flights drew: the home task goes to the back under
+            // every launch, and hiding it left a swipe home over the app, frozen, until WM
+            // showed home again 1–2 s later.
+            if (task != null && (mode == TRANSIT_CLOSE || mode == TRANSIT_TO_BACK) && flown.any { sameAs(it, sc) }) {
+                t.setVisibility(sc, false)
+                LauncherTrace.write("W finish hides task ${task.javaClass.getField("taskId").getInt(task)} going to the back")
+            }
             val l = s?.last
             if (s == null || l == null || s.gap != null || s.handed || task == null ||
                 task.javaClass.getField("taskId").getInt(task) != s.taskId || l.mask.isEmpty
@@ -1077,7 +1110,7 @@ object FluidWindowHook : Hook {
             // keep a layer out of the hardware composer.
             if (genieMarked) setCornerRadius.invoke(t, sc, 0f)
             t.setAlpha(sc, 1f)
-            t.apply()
+            WindowChannel.apply(t)
             if (finishCommitted && ended) {
                 released = true
                 sc.release()
@@ -1196,7 +1229,7 @@ object FluidWindowHook : Hook {
         s.icon?.let { IconLayer.releaseOrphan(tx, it) }
         val leash = s.leash
         if (clearLeash && leash != null && leash.isValid && stretched.remove(leash)) clearGenie(tx, leash)
-        if (t == null) tx.apply()
+        if (t == null) WindowChannel.apply(tx)
         s.gap?.let {
             it.ended = true
             it.clear()
@@ -1592,10 +1625,280 @@ object FluidWindowHook : Hook {
         return RectF(0f, 0f, dm.widthPixels.toFloat(), dm.heightPixels.toFloat())
     }
 
+    /**
+     * One window, one writer: an older flight still writing [leash] (a close the next launch
+     * took the window from) stops drawing, and its icon goes. Both wrote it every frame before,
+     * in turn: the old window's genie stood frozen where it was over the new one, and the old
+     * flight's icon stayed on screen (its layer never landed).
+     */
+    private fun supersede(self: Any, f: Flight, leash: SurfaceControl) {
+        for (r in running.toTypedArray()) {
+            if (r === self) continue
+            val g = flights[r] ?: continue
+            val gl = g.leash ?: continue
+            if (g.superseded || g.takenNanos > f.takenNanos || !sameAs(gl, leash)) continue
+            g.superseded = true
+            flightIcon[r]?.let { IconLayer.drop(it, "its flight was superseded") }
+            LauncherTrace.write("W flight superseded: ${if (f.opening) "an open" else "a close"} writes the ${if (g.opening) "open" else "close"}'s window")
+        }
+    }
+
+    /**
+     * A close cut mid-air by the next launch (Nothing ends its flight as the launch takes the
+     * input consumer): its window is going to the back, but it stood where the flight left it
+     * (its genie cleared: a plain, half-faded rect of the old app) over the new app's opening.
+     * It goes, with its icon layer and its genie, in one transaction; the finish transaction
+     * keeps it hidden ([seamFinish]).
+     */
+    private fun hideCutClose(self: Any) {
+        if (!sinkOn) return
+        val f = flights[self] ?: return
+        val leash = f.leash ?: return
+        if (f.opening || f.ending || self !in running || !leash.isValid) return
+        if (running.none { it !== self && flights[it]?.opening == true }) return
+        f.superseded = true
+        stretched.remove(leash)
+        val fiv = flightIcon[self]
+        // Its icon flies on alone, on the flight's springs: a layer of ours nobody else writes
+        // (taken from the floating view, which Nothing recycles for the next launch).
+        val token = if (iconFlightOn && fiv != null && f.hasLast) IconLayer.orphan(fiv) else null
+        // Through the channel: behind the flight's last frame, which may still wait for the
+        // launcher's next draw (applied directly, this hide reached SurfaceFlinger first and the
+        // last frame put the window back, at its genie, over the next app until it was opened
+        // again).
+        val t = SurfaceControl.Transaction()
+        t.setAlpha(leash, 0f)
+        clearGenie(t, leash)
+        if (token == null) fiv?.let { IconLayer.hideNow(t, it) }
+        WindowChannel.apply(t)
+        if (token != null && fiv != null) {
+            val g = newIconFlight(self, f, fiv, token, System.nanoTime())
+            iconFlights.add(g)
+            if (iconFliesOn) {
+                postIconFlight()
+                LauncherTrace.write("W close cut by a launch: its window hidden, its icon flies on")
+            } else {
+                // ColorOS (`AnimationRecord.tryConnectExistingAnim`, a launch of another app):
+                // the cut close ends here, its real icon shown on its slot in the frame that
+                // hides the layer.
+                landIconFlight(g)
+                LauncherTrace.write("W close cut by a launch: its window hidden, its icon back on its slot")
+            }
+        } else {
+            LauncherTrace.write("W close cut by a launch: its window hidden")
+        }
+    }
+
+    /** Trace flag `0` off: a cut close's icon is hidden with its window. */
+    private val iconFlightOn by lazy { !LauncherTrace.has('0') }
+
+    /**
+     * Trace flag `J` on: a cut close's icon flies on to its slot alone ([stepIconFlights]). Off
+     * (default) it ends at the cut, as ColorOS ends a close a launch of another app interrupts.
+     */
+    private val iconFliesOn by lazy { LauncherTrace.has('J') }
+
+    /**
+     * The icon of a close cut by a launch, flying on to its slot alone (its window hidden). The
+     * real icon is kept hidden until it is there; then the two swap in one launcher frame.
+     */
+    private class IconFlight(
+        val f: Flight, val fiv: android.view.View, val token: Any, val original: android.view.View?,
+        /** Center x, center y, side: in the home screen's own (unscaled) px, start / velocity (px/s) / target. */
+        val x0: FloatArray, val v0: FloatArray, val to: FloatArray, val omega: Double,
+    ) {
+        val startNanos = System.nanoTime()
+        var shownBack = false
+
+        /**
+         * Nothing's finish of [fiv] for this close came (right after the cut). From then on the
+         * view is Nothing's again: it recycles it for the next launch, whose finish is not ours.
+         */
+        var finishSeen = false
+
+        /** Component [i] at [t] s: critically damped, closed form. */
+        fun at(i: Int, t: Double): Float {
+            val d = (x0[i] - to[i]).toDouble()
+            return (to[i] + (d + (v0[i] + omega * d) * t) * kotlin.math.exp(-omega * t)).toFloat()
+        }
+    }
+
+    /** The home screen's scale as drawn now (1 at rest), about the display center. */
+    private fun homeScaleDrawn(): Float = DirectorDrive.homeScaleNow() ?: WallpaperZoomFollow.iconScale() ?: 1f
+
+    /**
+     * A cut close's icon flies in the home screen's own coordinates, to its icon's rest slot, and
+     * is drawn each frame through the home screen's scale as drawn then: where it lands is where
+     * the real icon is drawn, whatever the home screen's zoom does meanwhile (the next launch
+     * zooms it out, a close back in), so the hand-over needs no correction and nothing jumps.
+     * Aimed in screen px it chased a slot whose reference scale flipped with every launch and
+     * close, never settled, and landed at its timeout off the real icon.
+     */
+    private fun newIconFlight(self: Any, f: Flight, fiv: android.view.View, token: Any, now: Long): IconFlight {
+        val original = IconLayer.orphanIcon(token)
+        // Any earlier hand-over's offset off (the layer aims at the icon on its slot), its label
+        // hidden until this one lands.
+        original?.let { IconHandover.drop(it); IconHandover.hideLabel(it) }
+        val c = screen()
+        val s = homeScaleDrawn().coerceAtLeast(0.01f)
+        fun home(x: Float, cx: Float) = cx + (x - cx) / s
+        val e = RectF(f.motion.rect)
+        f.motion.evaluate(now - VELOCITY_DT_NANOS)
+        val b = RectF(f.motion.rect)
+        f.motion.evaluate(now)
+        val dt = VELOCITY_DT_NANOS / 1e9f
+        val side = minOf(e.width(), e.height())
+        val sideB = minOf(b.width(), b.height())
+        val x0 = floatArrayOf(home(e.centerX(), c.centerX()), home(e.centerY(), c.centerY()), side / s)
+        val v0 = floatArrayOf(
+            (e.centerX() - b.centerX()) / s / dt, (e.centerY() - b.centerY()) / s / dt, (side - sideB) / s / dt,
+        )
+        val rest = f.restTarget ?: restSlot(RectF(targetRect.get(self) as RectF), f.readScale)
+        val icon = if (sfGenie) visibleIcon(rest, f.inset) else rest
+        val to = floatArrayOf(icon.centerX(), icon.centerY(), minOf(icon.width(), icon.height()))
+        val omega = 2.0 * Math.PI / f.params.position.response
+        return IconFlight(f, fiv, token, original, x0, v0, to, omega)
+    }
+
+    private const val VELOCITY_DT_NANOS = 8_000_000L
+
+    private val iconFlights = ArrayList<IconFlight>()
+    private var iconFramePosted = false
+    private val iconFrame = Choreographer.FrameCallback { now ->
+        iconFramePosted = false
+        runCatching { stepIconFlights(now) }.onFailure {
+            logError("Fluid window: icon flight failed", it)
+            iconFlights.toList().forEach { landIconFlight(it) }
+        }
+    }
+
+    private fun postIconFlight() {
+        if (iconFramePosted || iconFlights.isEmpty()) return
+        iconFramePosted = true
+        Choreographer.getInstance().postFrameCallback(iconFrame)
+    }
+
+    private var setIconVisible: Method? = null
+
+    private fun showOriginal(o: android.view.View?, visible: Boolean) {
+        o ?: return
+        val m = setIconVisible ?: return
+        if (!m.declaringClass.isInstance(o)) return
+        runCatching { m.invoke(o, visible) }
+    }
+
+    /**
+     * Nothing finishes the cut close's floating view (showing the real icon) as it ends: while
+     * that icon still flies, the real one is hidden again in the same main-thread pass.
+     */
+    fun iconFlightHolds(fiv: android.view.View, done: () -> Unit): Boolean {
+        // Only this close's own finish: the recycled view's next launch lands its own layer (held
+        // here, it stayed on screen with the open's square-topped mask, and hid this icon again).
+        val g = iconFlights.firstOrNull { it.fiv === fiv && !it.shownBack && !it.finishSeen } ?: return false
+        g.finishSeen = true
+        done()
+        showOriginal(g.original, false)
+        return true
+    }
+
+    private fun stepIconFlights(now: Long) {
+        val c = screen()
+        val k = homeScaleDrawn()
+        for (g in iconFlights.toTypedArray()) {
+            val t = (now - g.startNanos).coerceAtLeast(0L) / 1e9
+            val x = g.at(0, t)
+            val y = g.at(1, t)
+            val side = g.at(2, t)
+            val settled = (0..2).all { i -> abs(g.at(i, t) - g.to[i]) < 0.5f && abs(g.at(i, t + 0.016) - g.to[i]) < 0.5f }
+            val over = settled || System.nanoTime() - g.startNanos > ICON_FLIGHT_MAX_NANOS ||
+                side <= 1f || g.original?.isAttachedToWindow == false
+            if (over) {
+                landIconFlight(g)
+                continue
+            }
+            // Alone (no window over it) the layer shows as the icon itself: a square cut to the
+            // icon's circle. Placed on the window's rect it showed the under-layer's stretched
+            // plate (a tall white shape) the window had hidden.
+            val cx = c.centerX() + (x - c.centerX()) * k
+            val cy = c.centerY() + (y - c.centerY()) * k
+            val h = side * k / 2f
+            val sq = RectF(cx - h, cy - h, cx + h, cy + h)
+            val tr = SurfaceControl.Transaction()
+            IconLayer.placeOrphan(tr, g.token, sq, g.f.inset, 1f)?.let { placed ->
+                val ks = placed.scale
+                val il = RectF((sq.left - placed.left) / ks, (sq.top - placed.top) / ks, (sq.right - placed.left) / ks, (sq.bottom - placed.top) / ks)
+                putGenie(tr, placed.sc, il, 1f, (h / ks).roundToInt().coerceIn(0, MAX_LOCAL_RADIUS), 1f)
+            }
+            WindowChannel.apply(tr)
+        }
+        postIconFlight()
+    }
+
+    /** [g] is on its slot: the real icon shown and the layer hidden in one launcher frame. */
+    private fun landIconFlight(g: IconFlight) {
+        if (!iconFlights.remove(g)) return
+        g.shownBack = true
+        // A launch from that icon flies now: it keeps it hidden ([dropIconFlightsTo]).
+        val launching = g.original != null && running.any { r ->
+            flights[r]?.let { it.opening && !it.ending } == true && flightIcon[r]?.let { IconLayer.iconOf(it) } === g.original
+        }
+        if (!launching) {
+            // The layer is where the real icon is drawn ([newIconFlight]): shown as it is.
+            showOriginal(g.original, true)
+            // Its label only: the hand-over's landing is looked up by floating view, which by now
+            // may be the next launch's.
+            g.original?.let { runCatching { IconHandover.fadeInLabel(it) } }
+        }
+        val t = SurfaceControl.Transaction()
+        IconLayer.releaseOrphan(t, g.token)
+        val root = g.original?.takeIf { it.isAttachedToWindow }?.rootSurfaceControl
+        if (!launching && HomeLayer.withContentFrame(t)) {
+            // The icons drawn in the home layer: hidden with that layer's frame showing the icon
+            // (with the launcher's, three frames showed neither).
+            g.original?.invalidate()
+        } else if (root != null) {
+            root.applyTransactionOnDraw(t)
+            g.original.invalidate()
+        } else {
+            WindowChannel.apply(t)
+        }
+        LauncherTrace.write("W cut close's icon landed after ${(System.nanoTime() - g.startNanos) / 1_000_000}ms")
+    }
+
+    /**
+     * A launch from the icon a cut close's icon flies to: that flight ends without showing the
+     * real icon (the launch hid it; shown again, it stood beside the launch's floating icon).
+     */
+    private fun dropIconFlightsTo(original: android.view.View) {
+        for (g in iconFlights.filter { it.original === original }) {
+            iconFlights.remove(g)
+            g.shownBack = true
+            val t = SurfaceControl.Transaction()
+            IconLayer.releaseOrphan(t, g.token)
+            WindowChannel.apply(t)
+            LauncherTrace.write("W cut close's icon taken by a launch from it")
+        }
+    }
+
+    /** A new close starts: icons still flying from cut closes land now (it may land on the same). */
+    private fun landIconFlights() {
+        iconFlights.toList().forEach { landIconFlight(it) }
+    }
+
+    private const val ICON_FLIGHT_MAX_NANOS = 700_000_000L
+
+    /** Windows our flights drew lately (the finish transaction hides those going to the back). */
+    private val flown = ArrayList<SurfaceControl>()
+
+    /** [fiv] is the icon of a flight still drawing, or held for a seam: its layer stays. */
+    fun iconInUse(fiv: android.view.View): Boolean =
+        held?.first === fiv || running.any { flightIcon[it] === fiv && flights[it]?.superseded != true }
+
     /** `onUpdate()`'s job: the flight's rect and the progress field to every listener. */
     private fun dispatch(self: Any) {
         val f = flights[self] ?: return
         if (endedFlags.all { it.getBoolean(self) }) return
+        if (f.superseded) return
         val list = listeners.get(self) as List<*>
         if (list.isEmpty()) return
         val rect = currentRect.get(self) as RectF
@@ -1632,6 +1935,15 @@ object FluidWindowHook : Hook {
                 f.leashLooked = true
                 f.leash = runCatching { findLeash(self) }.onFailure { logError("Fluid window: no leash for the sink", it) }.getOrNull()
                 LauncherTrace.write("W sink ${if (f.leash != null) "takes" else "skips"} ${if (f.opening) "an open" else "a close"}")
+                if (f.opening) flightIcon[self]?.let { IconLayer.iconOf(it) }?.let { dropIconFlightsTo(it) }
+                f.leash?.let { mine ->
+                    f.takenNanos = System.nanoTime()
+                    if (flown.none { it === mine }) {
+                        flown.add(mine)
+                        if (flown.size > 16) flown.removeAt(0)
+                    }
+                    supersede(self, f, mine)
+                }
             }
             sinkFlight = f.takeIf { it.leash != null }
             // A flight of the window takes over from the seam (its frames write the genie; the
@@ -1863,8 +2175,39 @@ object FluidWindowHook : Hook {
                 IconHandover.expect(fiv, rest.centerX() - c.centerX(), rest.centerY() - c.centerY(), f.slotRef)
             }
         }
-        maybeOnEnd.invoke(self)
+        // A launch's end releases its targets (`AnimatedSurfaces.release`, Nothing's
+        // `configLaunchSpringAnim` end listener) a few ms before Shell finishes its transition. A
+        // swipe in between takes over the launch with those same targets: released, its window
+        // moved nothing and WM went home at the recents animation's end (the window frozen, then
+        // a jump home). The release waits until no gesture can still take them.
+        val opening = flights[self]?.opening == true
+        if (opening) deferTargetRelease = true
+        try {
+            maybeOnEnd.invoke(self)
+        } finally {
+            deferTargetRelease = false
+        }
         clearLeftovers()
+    }
+
+    private var deferTargetRelease = false
+    private val releasingLate = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
+    private const val TARGET_RELEASE_DELAY_MS = 1000L
+
+    private fun hookTargetRelease(ctx: HookContext) {
+        runCatching {
+            val release = ctx.findClass("com.android.quickstep.AnimatedSurfaces").getDeclaredMethod("release")
+            ctx.module.hook(release).intercept { chain ->
+                val targets = chain.thisObject
+                if (!deferTargetRelease || targets == null || releasingLate.contains(targets)) return@intercept chain.proceed()
+                releasingLate.add(targets)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    runCatching { release.invoke(targets) }.onFailure { logError("Fluid window: late target release failed", it) }
+                }, TARGET_RELEASE_DELAY_MS)
+                LauncherTrace.write("W launch targets released late")
+                null
+            }
+        }.onFailure { ctx.logError("Fluid window: launch target release not deferred", it) }
     }
 
     /**
@@ -1886,8 +2229,11 @@ object FluidWindowHook : Hook {
         }
         val t = SurfaceControl.Transaction()
         // A lifted icon keeps its mask until its layer hides ([clearStretch]).
-        for (sc in stretched) if (sc.isValid && !LaunchIconLift.isLifted(sc) && !seamSurface(sc)) clearGenie(t, sc)
-        t.apply()
+        // An icon layer's mask belongs to the layer: it goes when the layer is hidden or released
+        // ([IconLayer]), never while it shows (a cut close's flying icon, cleared here when the
+        // launch that cut it ended, showed as a bare square until its next frame).
+        for (sc in stretched) if (sc.isValid && !LaunchIconLift.isLifted(sc) && !seamSurface(sc) && !IconLayer.owns(sc)) clearGenie(t, sc)
+        WindowChannel.apply(t)
         // Kept in [stretched]: the last frame's transaction (with the genie at the old rect) may
         // still be waiting for the launcher's next draw and land after this one, leaving the
         // window clipped to that rect under a new gesture. The next frame that sets the surface's

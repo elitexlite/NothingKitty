@@ -61,20 +61,29 @@ jobs:
           base_name="NothingKit-${version}-${GITHUB_SHA:0:7}"
           apk_path="dist/${base_name}.apk"
           zip_path="dist/${base_name}.zip"
+          module_name="NothingKit-WindowBlur-${version}-${GITHUB_SHA:0:7}.zip"
+          module_path="dist/${module_name}"
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "$apk_path"
-          (cd dist && sha256sum "${base_name}.apk" > SHA256SUMS.txt)
-          (cd dist && zip -9 "${base_name}.zip" "${base_name}.apk" SHA256SUMS.txt)
+          bash ksu-window-blur/build.sh "$module_path"
+          (
+            cd dist
+            sha256sum "${base_name}.apk" "${module_name}" > SHA256SUMS.txt
+            zip -9 "${base_name}.zip" "${base_name}.apk" "${module_name}" SHA256SUMS.txt
+          )
 
           test -s "$apk_path"
           test -s "$zip_path"
+          test -s "$module_path"
           unzip -t "$apk_path"
           unzip -t "$zip_path"
+          unzip -t "$module_path"
           (cd dist && sha256sum --check SHA256SUMS.txt)
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "apk_name=${base_name}.apk" >> "$GITHUB_OUTPUT"
           echo "zip_name=${base_name}.zip" >> "$GITHUB_OUTPUT"
+          echo "module_name=${module_name}" >> "$GITHUB_OUTPUT"
 
       - name: Upload standalone APK
         id: upload_apk
@@ -102,6 +111,7 @@ jobs:
         env:
           APK_NAME: ${{ steps.package.outputs.apk_name }}
           ZIP_NAME: ${{ steps.package.outputs.zip_name }}
+          MODULE_NAME: ${{ steps.package.outputs.module_name }}
           APP_VERSION: ${{ steps.package.outputs.version }}
           APK_ARTIFACT_URL: ${{ steps.upload_apk.outputs.artifact-url }}
           ASSETS_ARTIFACT_URL: ${{ steps.upload_assets.outputs.artifact-url }}
@@ -115,7 +125,7 @@ jobs:
             echo "| Download | Contents |"
             echo "| --- | --- |"
             echo "| [**Standalone APK**]($APK_ARTIFACT_URL) | Direct APK file (\`$APK_NAME\`) |"
-            echo "| [**Release assets**]($ASSETS_ARTIFACT_URL) | APK, APK bundle ZIP (\`$ZIP_NAME\`), and checksum |"
+            echo "| [**Release assets**]($ASSETS_ARTIFACT_URL) | APK, APK bundle ZIP (\`$ZIP_NAME\`), WindowBlur Magisk module (\`$MODULE_NAME\`), and checksums |"
             echo
             echo "The current Gradle release configuration signs with the debug key unless a release key is configured."
             echo

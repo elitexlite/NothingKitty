@@ -25,7 +25,7 @@
 
 <p align="center">
   <img src="docs/screenshots/06-lockscreen.jpg" height="400" alt="lockscreen">
-  <img src="docs/screenshots/04-home-lucent-headsup.jpg" height="400" alt="home-lucent-headsup">
+  <img src="docs/screenshots/04-home-lucent.jpg" height="400" alt="home-lucent">
   <img src="docs/screenshots/03-qqs-brightness.jpg" height="400" alt="qqs-brightness">
   <img src="docs/screenshots/05-aosp-quick-settings.jpg" height="400" alt="aosp-quick-settings">
 </p>
@@ -40,6 +40,15 @@
   <img src="docs/screenshots/02-category.jpg" height="400" alt="category">
   <img src="docs/screenshots/12-aosp-sounds.jpg" height="400" alt="aosp-sounds">
   <img src="docs/screenshots/11-sarasa-font.jpg" height="400" alt="sarasa-font">
+</p>
+<p align="center">
+  <img src="docs/screenshots/13-thumb-reach.jpg" height="400" alt="thumb-reach">
+  <img src="docs/screenshots/14-pinyin-search.jpg" height="400" alt="pinyin-search">
+  <img src="docs/screenshots/15-hide-keyboard.jpg" height="400" alt="hide-keyboard">
+  <img src="docs/screenshots/16-dual-wallpaper.jpg" height="400" alt="dual-wallpaper">
+</p>
+<p align="center">
+  <img src="docs/screenshots/17-landscape-qs.jpg" height="400" alt="landscape-qs">
 </p>
 
 ## 功能
@@ -162,6 +171,7 @@ AOSP 快捷设置。通知栏透明需开启“毛玻璃通知栏”；“通知
 ## 安装
 
 1. 从 [Releases](https://github.com/kev1nweng/NothingKit/releases) 下载并安装 APK。
+   GitHub 下载慢的话，可以用[备用下载](https://dl.kev1nweng.space/nothingkit/NothingKit-latest.apk)（始终是最新版 APK）。
 2. 在 Vector 里启用模块，勾选推荐作用域：SystemUI、Nothing Launcher、设置和系统框架。
 3. 重启手机，然后在 NothingKit 里打开需要的功能。
 
@@ -175,7 +185,7 @@ AOSP 快捷设置。通知栏透明需开启“毛玻璃通知栏”；“通知
 | [`ksu-aosp-sounds`](ksu-aosp-sounds/) | “使用 AOSP 音效” | 同时加入 AOSP 的铃声、通知音和闹钟 |
 | [`ksu-sarasa-font`](ksu-sarasa-font/) | 自定义系统字体 | 选中字体后需重启 |
 | [`ksu-rackdefocus`](ksu-rackdefocus/) | 所有模糊效果、流体窗口的 genie | 通过修补手机自己的 SurfaceFlinger，把系统窗口模糊换成镜头散焦风格，并加入绘制应用窗口 genie 变形的着色器。预构建的 zip 只适用于构建时的固件，其他固件请用 `build.sh` 自行构建 |
-| [`ksu-window-blur`](ksu-window-blur/) | 出厂关闭模糊的手机（如 Phone (3a)）上的所有模糊效果 | 只设置系统属性，安装后需重启 |
+| [`ksu-window-blur`](ksu-window-blur/) | 出厂关闭模糊的手机（如 Phone (3a)）上的所有模糊效果 | 只设置系统属性，安装后需重启；运行 `bash ksu-window-blur/build.sh` 构建 Magisk/KernelSU ZIP |
 
 ## 构建
 
@@ -183,9 +193,12 @@ AOSP 快捷设置。通知栏透明需开启“毛玻璃通知栏”；“通知
 
 ```bash
 ./gradlew :app:assembleDebug
+bash ksu-window-blur/build.sh
 ```
 
-APK 在 `app/build/outputs/apk/debug/`。Release 包从 `local.properties` 的
+APK 在 `app/build/outputs/apk/debug/`；窗口模糊模块 ZIP 在仓库根目录。GitHub Actions 会同时构建
+release APK 和 WindowBlur 模块；推送 `v*` 标签时会发布 APK、独立的 Magisk 模块 ZIP、包含两者与 SHA-256
+校验和的压缩包，以及校验和文件。Release 包从 `local.properties` 的
 `release.storeFile` / `release.storePassword` / `release.keyAlias` 读取签名密钥，没有时用 debug 密钥。
 
 ## 开发

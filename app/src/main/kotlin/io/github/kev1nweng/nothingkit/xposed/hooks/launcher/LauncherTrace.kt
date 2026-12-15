@@ -29,6 +29,9 @@ internal object LauncherTrace {
         if (on) write(msg())
     }
 
+    /** Whether [write] keeps anything (the property is set, or the motion recorder's ring is on). */
+    fun writing(): Boolean = ring != null || verbose
+
     fun write(msg: String) {
         val r = ring
         if (r == null && !verbose) return
@@ -109,6 +112,7 @@ internal object LauncherTrace {
         if ('b' in flags) installSurfaceWrites(ctx)
         if ('g' in flags) installGenieWrites(ctx)
         if ('L' in flags) runCatching { LatencyProbe.install(ctx) }.onFailure { ctx.logError("TRACE latency probe", it) }
+        if ('R' in flags) runCatching { RecentsProbe.install(ctx) }.onFailure { ctx.logError("TRACE recents probe", it) }
         if ('e' in flags) installEvents(ctx)
         if ('c' in flags) installCounters(ctx)
     }
@@ -264,7 +268,7 @@ internal object LauncherTrace {
         }.onFailure { ctx.logError("TRACE surface writes", it) }
     }
 
-    /** Flag `g`: every stretch (genie), matrix and crop the launcher puts on a task / leash / icon layer. */
+    /** Flag `g`: every stretch (genie), matrix, crop and corner radius the launcher puts on a task / leash / icon layer. */
     private fun installGenieWrites(ctx: HookContext) {
         runCatching {
             val t = android.view.SurfaceControl.Transaction::class.java
@@ -272,6 +276,16 @@ internal object LauncherTrace {
             val f = Float::class.javaPrimitiveType
             fun name(o: Any?): String? = o?.toString()?.substringAfter("Surface(name=")?.substringBefore(")/@")
                 ?.takeIf { "Task=" in it || "leash" in it || "icon layer" in it }?.take(40)
+            // Who releases a task's handle (a gesture handed a released one moves nothing).
+            ctx.module.hook(sc.getDeclaredMethod("release")).intercept { chain ->
+                val n = chain.thisObject?.toString()?.substringAfter("Surface(name=")?.substringBefore(")/@")
+                if (n != null && "Task=" in n) {
+                    val st = Throwable().stackTrace.drop(1).filter { !it.className.startsWith("io.github.libxposed") && !it.className.startsWith("org.lsposed") && "LSPHooker" !in it.className }
+                        .drop(4).take(16).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" }
+                    log { "GW release ${n.take(40)} id@${System.identityHashCode(chain.thisObject)} by $st" }
+                }
+                chain.proceed()
+            }
             val stretch = t.getDeclaredMethod("setStretchEffect", sc, *Array(10) { f })
             ctx.module.hook(stretch).intercept { chain ->
                 name(chain.getArg(0))?.let { n ->
@@ -283,6 +297,18 @@ internal object LauncherTrace {
             }
             ctx.module.hook(t.getMethod("setMatrix", sc, f, f, f, f)).intercept { chain ->
                 name(chain.getArg(0))?.let { n -> log { "GW matrix $n ${chain.getArg(1)} ${chain.getArg(4)} t@${System.identityHashCode(chain.thisObject)}" } }
+                chain.proceed()
+            }
+            ctx.module.hook(t.getMethod("setPosition", sc, f, f)).intercept { chain ->
+                name(chain.getArg(0))?.let { n -> log { "GW pos $n ${chain.getArg(1)} ${chain.getArg(2)} t@${System.identityHashCode(chain.thisObject)}" } }
+                chain.proceed()
+            }
+            ctx.module.hook(t.getMethod("setAlpha", sc, f)).intercept { chain ->
+                name(chain.getArg(0))?.let { n -> log { "GW alpha $n ${chain.getArg(1)} t@${System.identityHashCode(chain.thisObject)}" } }
+                chain.proceed()
+            }
+            ctx.module.hook(t.getMethod("setCornerRadius", sc, f)).intercept { chain ->
+                name(chain.getArg(0))?.let { n -> log { "GW corner $n ${chain.getArg(1)} t@${System.identityHashCode(chain.thisObject)}" } }
                 chain.proceed()
             }
             ctx.module.hook(t.getMethod("setWindowCrop", sc, android.graphics.Rect::class.java)).intercept { chain ->

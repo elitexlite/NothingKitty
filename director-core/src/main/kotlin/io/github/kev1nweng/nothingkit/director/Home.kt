@@ -296,6 +296,9 @@ class Home(val director: Director, val journal: Journal? = null) {
         scaleHandbackSince = NEVER
     }
 
+    /** A quick switch the core acts on now (held [QUICK_SWITCH_HOLD_NANOS], or released to a task): the icons are hidden. */
+    fun quickSwitching(): Boolean = quickSwitch(director.demand)
+
     /**
      * The neighbouring app comes in beside the window: under a sideways swipe, and after any release
      * to another task. The host only calls a swipe "likely a new task" within 15° of level, so a

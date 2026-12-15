@@ -42,6 +42,11 @@ class Inertializer(val site: String, val budget: Double, response: Double = RESP
 
     fun clear() = spring.clear()
 
+    /** The offset's state, to be put back with [restore] (a frame's writes decided again). */
+    internal fun save(into: SpringState) = into.copyFrom(spring)
+
+    internal fun restore(from: SpringState) = spring.copyFrom(from)
+
     fun isDone(timeNanos: Long, threshold: Double): Boolean {
         spring.eval(timeNanos)
         return spring.amplitude() < threshold

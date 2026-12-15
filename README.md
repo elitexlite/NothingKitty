@@ -28,7 +28,7 @@ UI/UX improvements for Nothing OS 5.x, as an Xposed module built on the modern
 
 <p align="center">
   <img src="docs/screenshots/06-lockscreen.jpg" height="400" alt="lockscreen">
-  <img src="docs/screenshots/04-home-lucent-headsup.jpg" height="400" alt="home-lucent-headsup">
+  <img src="docs/screenshots/04-home-lucent.jpg" height="400" alt="home-lucent">
   <img src="docs/screenshots/03-qqs-brightness.jpg" height="400" alt="qqs-brightness">
   <img src="docs/screenshots/05-aosp-quick-settings.jpg" height="400" alt="aosp-quick-settings">
 </p>
@@ -43,6 +43,15 @@ UI/UX improvements for Nothing OS 5.x, as an Xposed module built on the modern
   <img src="docs/screenshots/02-category.jpg" height="400" alt="category">
   <img src="docs/screenshots/12-aosp-sounds.jpg" height="400" alt="aosp-sounds">
   <img src="docs/screenshots/11-sarasa-font.jpg" height="400" alt="sarasa-font">
+</p>
+<p align="center">
+  <img src="docs/screenshots/13-thumb-reach.jpg" height="400" alt="thumb-reach">
+  <img src="docs/screenshots/14-pinyin-search.jpg" height="400" alt="pinyin-search">
+  <img src="docs/screenshots/15-hide-keyboard.jpg" height="400" alt="hide-keyboard">
+  <img src="docs/screenshots/16-dual-wallpaper.jpg" height="400" alt="dual-wallpaper">
+</p>
+<p align="center">
+  <img src="docs/screenshots/17-landscape-qs.jpg" height="400" alt="landscape-qs">
 </p>
 
 ## Features
@@ -187,20 +196,22 @@ Optional; each one goes with a feature. KernelSU 3.x needs a metamodule (for exa
 | [`ksu-aosp-sounds`](ksu-aosp-sounds/) | "Use AOSP sounds" | Also adds AOSP ringtones, notification sounds and alarms |
 | [`ksu-sarasa-font`](ksu-sarasa-font/) | Custom system fonts | Reboot after choosing a font |
 | [`ksu-rackdefocus`](ksu-rackdefocus/) | All blur, fluid app windows' genie | Replaces SurfaceFlinger's window blur with a lens-defocus blur and adds the shader that draws the app window's genie, by patching the phone's own SurfaceFlinger. A prebuilt zip only matches the firmware it was built for; build your own with `build.sh` |
-| [`ksu-window-blur`](ksu-window-blur/) | All blur on phones that ship it off, such as Phone (3a) | Only sets system properties. Reboot after installing |
+| [`ksu-window-blur`](ksu-window-blur/) | All blur on phones that ship it off, such as Phone (3a) | Only sets system properties. Reboot after installing; build the Magisk/KernelSU ZIP with `bash ksu-window-blur/build.sh` |
 
 ## Build
 
 Needs JDK 17+ and the Android SDK (compileSdk 37.2).
-GitHub Actions builds the release APK on pushes to `main`, pull requests targeting `main`, and
-manual runs. Push a
-`v*` tag to publish a GitHub Release with the standalone APK, a ZIP containing the APK and its
-SHA-256 checksum, and the checksum file. Releases use the signing fallback documented below unless
-a release key is configured in the build environment. Dependabot checks GitHub Actions and Gradle
+GitHub Actions builds the release APK and WindowBlur module on pushes to `main`, pull requests
+targeting `main`, and manual runs. The module ZIP is also copied to the repository root by
+`bash ksu-window-blur/build.sh`. Push a `v*` tag to publish a GitHub Release with the standalone
+APK, the standalone WindowBlur Magisk module, a bundle ZIP containing both and their SHA-256
+checksums, and the checksum file. Releases use the signing fallback documented below unless a
+release key is configured in the build environment. Dependabot checks GitHub Actions and Gradle
 dependencies weekly.
 
 ```bash
 ./gradlew :app:assembleDebug
+bash ksu-window-blur/build.sh
 ```
 
 The APK lands in `app/build/outputs/apk/debug/`. Release builds read their signing key from

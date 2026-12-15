@@ -411,8 +411,26 @@ object DexQueries {
         mapOf("callers" to (first + callersOf(first).split(DexEnv.LIST_SEPARATOR)).filter { it.isNotEmpty() }.distinct().sorted().joinToString(DexEnv.LIST_SEPARATOR))
     }
 
+    /**
+     * Essential Search's app-name score (`com.nothing.launcher.allapps.search.f.f(keyword, target)`,
+     * class renamed): the drawer search's and Essential Search's app category both rank apps by it
+     * (≥ 0.9 is a hit). The only `(String, String) → float` method calling
+     * `StringMatcherUtility.matchWithIndex`.
+     */
+    val APP_NAME_SCORE = DexQuery("launcher.app_name_score", Packages.NOTHING_LAUNCHER, R.string.query_app_name_score, listOf("score")) {
+        val score = bridge.findMethod {
+            matcher {
+                returnType("float")
+                paramTypes("java.lang.String", "java.lang.String")
+                addInvoke { declaredClass("com.android.launcher3.search.StringMatcherUtility"); name("matchWithIndex") }
+            }
+        }.singleOrFail("app name score")
+        mapOf("score" to score.descriptor)
+    }
+
     val all = listOf(BLUR_GATE, DRAWER_CARDS, SEARCH_CARDS, SEARCH_MASK, ZOOM, DEPTH_SPRING, SPRING_HOLDER, CARD_SLIDE, REMOTE_TRANSITION_WRAP,
-        APP_ANIMATION, AI_WIDGET_ALPHA, FROSTED_SOURCE, CONTENT_ANIM, SCRIM_SPRING, PREFERENCE_API, QS_LARGE_TILES, CLOCK_FONT, RECENTS_START)
+        APP_ANIMATION, AI_WIDGET_ALPHA, FROSTED_SOURCE, CONTENT_ANIM, SCRIM_SPRING, PREFERENCE_API, QS_LARGE_TILES, CLOCK_FONT, RECENTS_START,
+        APP_NAME_SCORE)
 
     private fun MethodData.writes() = usingFields.filter { it.usingType == FieldUsingType.Write }.map { it.field }.distinctBy { it.descriptor }
     private fun MethodData.reads() = usingFields.filter { it.usingType == FieldUsingType.Read }.map { it.field }.distinctBy { it.descriptor }

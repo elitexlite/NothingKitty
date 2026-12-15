@@ -218,6 +218,14 @@ object Features {
         targets = setOf(Packages.NOTHING_LAUNCHER),
     )
 
+    val LAUNCHER_SYSTEM_DIMENS = Feature(
+        key = "launcher_system_dimens",
+        category = Category.NAVIGATION,
+        title = R.string.feature_launcher_system_dimens_title,
+        summary = R.string.feature_launcher_system_dimens_summary,
+        targets = setOf(Packages.NOTHING_LAUNCHER),
+    )
+
     val IME_HIDE_KEYBOARD_BUTTON = Feature(
         key = "ime_hide_keyboard_button",
         category = Category.NAVIGATION,
@@ -256,6 +264,14 @@ object Features {
         category = Category.LAUNCHER,
         title = R.string.feature_thumb_reach_title,
         summary = R.string.feature_thumb_reach_summary,
+        targets = setOf(Packages.NOTHING_LAUNCHER),
+    )
+
+    val PINYIN_APP_SEARCH = Feature(
+        key = "pinyin_app_search",
+        category = Category.LAUNCHER,
+        title = R.string.feature_pinyin_app_search_title,
+        summary = R.string.feature_pinyin_app_search_summary,
         targets = setOf(Packages.NOTHING_LAUNCHER),
     )
 
@@ -498,11 +514,13 @@ object Features {
         // Navigation
         NAV_HANDLE_AOSP_WIDTH,
         NAV_HANDLE_FOLLOW,
+        LAUNCHER_SYSTEM_DIMENS,
         BACK_GESTURE_AOSP_STYLE,
         IME_HIDE_KEYBOARD_BUTTON,
         // Theme & wallpaper
         DUAL_WALLPAPER,
         LUCENT_LIVE_BLUR,
+        PINYIN_APP_SEARCH,
         GLASS_RIM,
         // Display
         REFRESH_IDLE_TIMEOUT,
