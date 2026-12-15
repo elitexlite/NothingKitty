@@ -203,7 +203,8 @@ Optional; each one goes with a feature. KernelSU 3.x needs a metamodule (for exa
 Needs JDK 17+ and the Android SDK (compileSdk 37.2).
 GitHub Actions builds the release APK and WindowBlur module on pushes to `main`, pull requests
 targeting `main`, and manual runs. The module ZIP is also copied to the repository root by
-`bash ksu-window-blur/build.sh`. Push a `v*` tag to publish a GitHub Release with the standalone
+`bash ksu-window-blur/build.sh`; CI publishes the checked-in module ZIP after verifying it matches
+the source properties. Push a `v*` tag to publish a GitHub Release with the standalone
 APK, the standalone WindowBlur Magisk module, a bundle ZIP containing both and their SHA-256
 checksums, and the checksum file. Releases use the signing fallback documented below unless a
 release key is configured in the build environment. Dependabot checks GitHub Actions and Gradle

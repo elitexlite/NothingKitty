@@ -65,7 +65,10 @@ jobs:
           module_path="dist/${module_name}"
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "$apk_path"
-          bash ksu-window-blur/build.sh "$module_path"
+          cp nothingkit-window-blur.zip "$module_path"
+          for file in module.prop system.prop; do
+            unzip -p "$module_path" "$file" | cmp - "ksu-window-blur/$file"
+          done
           (
             cd dist
             sha256sum "${base_name}.apk" "${module_name}" > SHA256SUMS.txt

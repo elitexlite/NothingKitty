@@ -197,7 +197,7 @@ bash ksu-window-blur/build.sh
 ```
 
 APK 在 `app/build/outputs/apk/debug/`；窗口模糊模块 ZIP 在仓库根目录。GitHub Actions 会同时构建
-release APK 和 WindowBlur 模块；推送 `v*` 标签时会发布 APK、独立的 Magisk 模块 ZIP、包含两者与 SHA-256
+release APK 和 WindowBlur 模块，并检查仓库中的模块 ZIP 与源属性一致；推送 `v*` 标签时会发布 APK、独立的 Magisk 模块 ZIP、包含两者与 SHA-256
 校验和的压缩包，以及校验和文件。Release 包从 `local.properties` 的
 `release.storeFile` / `release.storePassword` / `release.keyAlias` 读取签名密钥，没有时用 debug 密钥。
 
