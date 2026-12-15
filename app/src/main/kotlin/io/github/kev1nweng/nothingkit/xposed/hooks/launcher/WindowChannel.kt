@@ -37,6 +37,9 @@ internal object WindowChannel {
         /** Taken by its frame (RenderThread) or by a flush (main); guarded by the entry. */
         var taken = false
         val nanos = System.nanoTime()
+
+        /** The blur's own re-apply: flushing it calls for no other ([LauncherBlurGate.reassert]). */
+        val echo = LauncherBlurGate.reasserting
     }
 
     /** Scheduled and maybe not yet taken by a frame, oldest first. Main thread. */
@@ -105,6 +108,7 @@ internal object WindowChannel {
                 lastSeq.setInt(self, seq)
                 t.apply()
                 reportSeq(self, seq)
+                LauncherBlurGate.reassert()
                 return@intercept null
             }
             val result = chain.proceed()
@@ -225,17 +229,21 @@ internal object WindowChannel {
     fun flush(reason: String) {
         if (!on) return
         var n = 0
+        var echoes = 0
         val t = SurfaceControl.Transaction()
         for (e in queue) {
             val mine = synchronized(e) { if (e.taken) false else { e.taken = true; true } }
             if (!mine) continue
             t.merge(e.transaction)
             n++
+            if (e.echo) echoes++
         }
         queue.clear()
         if (n > 0) {
             t.apply()
             LauncherTrace.write("W channel: $n queued writes applied ($reason)")
+            // Applied ahead of any frame still on its way: the blur goes again in frame order.
+            if (echoes < n) LauncherBlurGate.reassert()
         }
         t.close()
     }

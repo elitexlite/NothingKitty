@@ -142,6 +142,44 @@ internal object LauncherBlurGate {
         runCatching { applyNow?.invoke(c) }
     }
 
+    private var applyForced: java.lang.reflect.Method? = null
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val reassertRun = Runnable { reassertNow() }
+
+    /**
+     * A blur write applied outside the launcher's frame queue (an immediate clear, the window
+     * channel's flush while no frame comes) reaches SurfaceFlinger before any earlier frame still
+     * on its way (held in a transition's sync group: an unlock); that frame's radius then lands
+     * last. The host keeps its own value (`mCurrentBlur`) and skips equal writes, so the stale
+     * radius stayed for good (the wallpaper blurred at 19 px at rest, the icons sharp). So after
+     * such a write the host's current blur is written again through its own frame queue, which
+     * BLASTBufferQueue orders after every earlier frame.
+     */
+    fun reassert(delayMs: Long = REASSERT_MS) {
+        // Its own write while the window is stopped is applied directly too: no loop.
+        if (applyForced == null || reasserting) return
+        mainHandler.removeCallbacks(reassertRun)
+        mainHandler.postDelayed(reassertRun, delayMs)
+    }
+
+    private fun reassertNow() {
+        val c = lastDepthController?.get() ?: return
+        reasserting = true
+        try {
+            runCatching { applyForced?.invoke(c, null, false, false) }
+        } finally {
+            reasserting = false
+        }
+        LauncherTrace.log { "blur gate: blur re-applied in frame order" }
+    }
+
+    /** Inside [reassertNow]: the write it makes is its own (the window channel does not echo it). */
+    var reasserting = false
+        private set
+
+    private const val REASSERT_MS = 50L
+    private const val RESUME_REASSERT_MS = 300L
+
     /** The launcher of the last depth update ([DirectorDrive] reads its home screen outside swipes). */
     fun launcher(): Any? = runCatching { lastDepthController?.get()?.let { containerField?.get(it) } }.getOrNull()
     private var maxBlurField: java.lang.reflect.Field? = null
@@ -292,6 +330,7 @@ internal object LauncherBlurGate {
         }.toSet()
 
         val apply = depthController.declaredMethods.single { it.name == "applyDepthAndBlur" && it.parameterCount == 3 }
+        applyForced = apply.apply { isAccessible = true }
         val unify = runCatching { OneLayerBlur(ctx, depthController) }
             .onFailure { ctx.logError("One-layer launcher blur unavailable; icons blur on their own", it) }.getOrNull()
         oneLayer = unify
@@ -314,8 +353,16 @@ internal object LauncherBlurGate {
             val surface = (blurSurface.get(controller) ?: baseSurface.get(controller)) as? android.view.SurfaceControl
             if (surface != null && surface.isValid) {
                 android.view.SurfaceControl.Transaction().use { t -> setBlurRadius.invoke(t, surface, 0); t.apply() }
+                reassert()
             }
         }.onFailure { ctx.logError("Immediate blur clear failed", it) }
+        // Resumed (an unlock, a return home): whatever a stopped window applied directly may have
+        // been overtaken by a frame held until now.
+        runCatching {
+            ctx.module.hook(ctx.findClass("com.android.launcher3.Launcher").getDeclaredMethod("onResume")).intercept { chain ->
+                chain.proceed().also { reassert(RESUME_REASSERT_MS) }
+            }
+        }.onFailure { ctx.logError("Blur gate: no re-apply on resume", it) }
         // Finishing a recents transition back to the app (a swipe home reversed by a tap on the
         // app's icon, or released back): the shell's finish raises the app above home before the
         // launcher's next frame, so any blur still on home's layer would cover the app for a frame.
