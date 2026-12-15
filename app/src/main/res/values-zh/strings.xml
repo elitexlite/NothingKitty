@@ -43,6 +43,8 @@
     <string name="feature_ime_hide_keyboard_button_title">键盘下方显示收起键盘</string>
     <string name="feature_ime_hide_keyboard_button_summary">把键盘下方的 Essential Voice 按钮换成 AOSP 的收起键盘按钮（向下箭头），两个按钮的颜色跟随系统深色模式，而不是键盘的设置。需把所用输入法加入模块作用域，并强行停止该输入法后生效</string>
     <string name="feature_nav_handle_aosp_width_summary">把底部手势导航条从 Nothing 的 48dp 恢复到原生 Android 的宽度（手机上为 108dp）</string>
+    <string name="feature_launcher_system_dimens_title">小白条恢复原来的高度</string>
+    <string name="feature_launcher_system_dimens_summary">Nothing OS 2611271550 的桌面按错误的编号读取几个系统尺寸，小白条因此下移了 4.5dp；改为按名称读取，恢复原位</string>
     <string name="feature_drawer_blur_title">毛玻璃应用抽屉</string>
     <string name="feature_drawer_blur_summary">应用抽屉背景改为半透明并模糊壁纸，分类卡片和搜索结果略微半透明，与毛玻璃通知栏的层级一致</string>
     <string name="feature_pinyin_app_search_title">拼音搜索应用</string>

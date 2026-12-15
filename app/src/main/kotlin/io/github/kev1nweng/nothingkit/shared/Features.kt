@@ -217,6 +217,14 @@ object Features {
         targets = setOf(Packages.NOTHING_LAUNCHER),
     )
 
+    val LAUNCHER_SYSTEM_DIMENS = Feature(
+        key = "launcher_system_dimens",
+        category = Category.NAVIGATION,
+        title = R.string.feature_launcher_system_dimens_title,
+        summary = R.string.feature_launcher_system_dimens_summary,
+        targets = setOf(Packages.NOTHING_LAUNCHER),
+    )
+
     val IME_HIDE_KEYBOARD_BUTTON = Feature(
         key = "ime_hide_keyboard_button",
         category = Category.NAVIGATION,
@@ -495,6 +503,7 @@ object Features {
         // Navigation
         NAV_HANDLE_AOSP_WIDTH,
         NAV_HANDLE_FOLLOW,
+        LAUNCHER_SYSTEM_DIMENS,
         BACK_GESTURE_AOSP_STYLE,
         IME_HIDE_KEYBOARD_BUTTON,
         // Theme & wallpaper

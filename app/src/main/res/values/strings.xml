@@ -44,6 +44,8 @@
     <string name="feature_ime_hide_keyboard_button_title">Hide-keyboard button under the keyboard</string>
     <string name="feature_ime_hide_keyboard_button_summary">Replaces the Essential Voice button shown under the keyboard with AOSP\'s hide-keyboard button (a down arrow), and colors both buttons by the system\'s dark mode rather than the keyboard\'s request. Add your keyboard app to the module\'s scope and force-stop it to apply</string>
     <string name="feature_nav_handle_aosp_width_summary">Restores the gesture handle from Nothing\'s 48dp to stock Android\'s width (108dp on phones)</string>
+    <string name="feature_launcher_system_dimens_title">Gesture handle at its usual height</string>
+    <string name="feature_launcher_system_dimens_summary">Nothing OS 2611271550\'s launcher reads a few system sizes by the wrong id, which put the gesture handle 4.5dp lower; reads them by name again</string>
     <string name="feature_drawer_blur_title">Frosted app drawer</string>
     <string name="feature_drawer_blur_summary">Translucent app drawer over a blurred wallpaper, with slightly translucent category cards and search results, matching the frosted shade</string>
     <string name="feature_pinyin_app_search_title">Pinyin app search</string>
