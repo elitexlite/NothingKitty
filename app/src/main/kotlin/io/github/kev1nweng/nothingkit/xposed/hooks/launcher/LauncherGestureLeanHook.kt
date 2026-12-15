@@ -118,6 +118,13 @@ object LauncherGestureLeanHook : Hook {
      * a few frames into the swipe, even when nothing changed. While the launcher is stopped (an
      * app in front, no launcher frames) it loads the list itself, so a gesture finds it valid
      * unless the task stack changed since.
+     *
+     * A stopped launcher draws no frames, so the reloaded cards are never laid out: a new task
+     * (one more page) left every page scroll and the scroll position at the old layout's. The next
+     * gesture's `showCurrentTask` snapped to the running page from those (PagedView
+     * `validateNewPage: failed to find a page`), the scroller ended on the old page 0's scroll,
+     * one page off in the new layout, and recents opened centered on the previous app beside the
+     * one swiped up from. So a preload lays the cards out itself and puts the scroll on its page.
      */
     private fun recentsPreload(ctx: HookContext) {
         val launcher = ctx.findClass("com.android.launcher3.Launcher")
@@ -132,6 +139,26 @@ object LauncherGestureLeanHook : Hook {
             val view = overview.invoke(l) ?: return@Runnable
             if (gesture.get(view) != null) return@Runnable
             reload.invoke(view)
+        }
+        val getCurrentPage = recents.getMethod("getCurrentPage")
+        val setCurrentPage = recents.getMethod("setCurrentPage", Int::class.javaPrimitiveType)
+        recents.declaredMethods.filter { it.name == "applyLoadPlan" }.forEach { m ->
+            ctx.module.hook(m).intercept { chain ->
+                val result = chain.proceed()
+                val view = chain.thisObject as android.view.View
+                if (stopped?.get() != null && gesture.get(view) == null && view.isLayoutRequested && view.width > 0) {
+                    runCatching {
+                        view.measure(
+                            android.view.View.MeasureSpec.makeMeasureSpec(view.width, android.view.View.MeasureSpec.EXACTLY),
+                            android.view.View.MeasureSpec.makeMeasureSpec(view.height, android.view.View.MeasureSpec.EXACTLY),
+                        )
+                        view.layout(view.left, view.top, view.right, view.bottom)
+                        setCurrentPage.invoke(view, getCurrentPage.invoke(view))
+                        LauncherTrace.log { "gesture lean: preloaded recents laid out, scroll ${view.scrollX}" }
+                    }.onFailure { ctx.logError("Recents preload: no layout", it) }
+                }
+                result
+            }
         }
         ctx.module.hook(launcher.getDeclaredMethod("onStop")).intercept { chain ->
             val result = chain.proceed()
