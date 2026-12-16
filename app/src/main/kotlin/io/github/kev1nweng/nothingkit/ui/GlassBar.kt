@@ -23,7 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -50,9 +52,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.github.kev1nweng.nothingkit.R
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-/** The floating bar's looks and place, edited on the app's settings page. */
+/** The floating bar's looks and saved position. */
 data class BarStyle(
     /** Frost blur radius, dp. */
     val blur: Float = 16f,
@@ -123,14 +126,14 @@ half4 main(float2 xy) {
 
 /**
  * [content] with the floating bar over it. The bar draws the content a second time, from a
- * recorded layer: blurred (frosted glass) at rest, bent through [LENS] while it is dragged.
+ * recorded layer: blurred (frosted glass) at rest, bent through [LENS] while it is dragged or
+ * briefly after a menu changes.
  */
 @Composable
 fun GlassHost(
     style: BarStyle,
     tab: Int,
     onTab: (Int) -> Unit,
-    onMove: (x: Float, y: Float) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val backdrop = rememberGraphicsLayer()
@@ -146,8 +149,18 @@ fun GlassHost(
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
             val density = LocalDensity.current
             var dragging by remember { mutableStateOf(false) }
+            var switching by remember { mutableStateOf(false) }
+            var previousTab by remember { mutableIntStateOf(tab) }
+            LaunchedEffect(tab) {
+                if (previousTab != tab) {
+                    previousTab = tab
+                    switching = true
+                    delay(400)
+                    switching = false
+                }
+            }
             val lens by animateFloatAsState(
-                if (dragging) 1f else 0f,
+                if (dragging || switching) 1f else 0f,
                 spring(dampingRatio = 0.6f, stiffness = 400f),
                 label = "lens",
             )
@@ -158,9 +171,9 @@ fun GlassHost(
             val height = restHeight + 16.dp * lens
             val freeX = (constraints.maxWidth - with(density) { restWidth.toPx() }).coerceAtLeast(1f)
             val freeY = (constraints.maxHeight - with(density) { restHeight.toPx() }).coerceAtLeast(1f)
-            var place by remember(style.x, style.y) { mutableStateOf(Offset(style.x, style.y)) }
             var origin by remember { mutableStateOf(Offset.Zero) }
-            val move by rememberUpdatedState(onMove)
+            val currentTab by rememberUpdatedState(tab)
+            val selectTab by rememberUpdatedState(onTab)
 
             val layer = rememberGraphicsLayer()
             val shader = remember { RuntimeShader(LENS) }
@@ -170,8 +183,8 @@ fun GlassHost(
                 Modifier
                     .offset {
                         IntOffset(
-                            (place.x * freeX - (width - restWidth).toPx() / 2).roundToInt(),
-                            (place.y * freeY - (height - restHeight).toPx() / 2).roundToInt(),
+                            (style.x * freeX - (width - restWidth).toPx() / 2).roundToInt(),
+                            (style.y * freeY - (height - restHeight).toPx() / 2).roundToInt(),
                         )
                     }
                     .size(width, height)
@@ -204,17 +217,15 @@ fun GlassHost(
                             Modifier
                         },
                     )
-                    .pointerInput(freeX, freeY, style.x, style.y) {
+                    .pointerInput(Unit) {
                         detectDragGestures(
                             onDragStart = { dragging = true },
-                            onDragCancel = { dragging = false; move(place.x, place.y) },
-                            onDragEnd = { dragging = false; move(place.x, place.y) },
-                        ) { change, drag ->
+                            onDragCancel = { dragging = false },
+                            onDragEnd = { dragging = false },
+                        ) { change, _ ->
                             change.consume()
-                            place = Offset(
-                                (place.x + drag.x / freeX).coerceIn(0f, 1f),
-                                (place.y + drag.y / freeY).coerceIn(0f, 1f),
-                            )
+                            val selected = (change.position.x / size.width * 2f).toInt().coerceIn(0, 1)
+                            if (selected != currentTab) selectTab(selected)
                         }
                     }
                     .padding(6.dp),

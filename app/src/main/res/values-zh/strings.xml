@@ -193,7 +193,7 @@
     <string name="feature_glass_corner_radius_summary">部分机型系统配置的屏幕圆角比玻璃实际的小（Phone (3)：配置 115 像素，实测 127 像素），窗口离开屏幕边缘时拐角处缝隙不均匀。在已有实测数据的机型上全局改用实测值。需要重启手机</string>
     <string name="nav_home">主页</string>
     <string name="app_settings_title">设置</string>
-    <string name="bar_hint">悬浮栏。可拖到任意位置，拖动时变成玻璃透镜。</string>
+    <string name="bar_hint">悬浮栏固定不动。横向拖动即可切换菜单；拖动和切换菜单时会变成液态玻璃透镜。</string>
     <string name="bar_blur">磨砂模糊</string>
     <string name="bar_tint">磨砂底色</string>
     <string name="bar_magnify">透镜放大</string>

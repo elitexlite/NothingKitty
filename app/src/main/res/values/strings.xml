@@ -194,7 +194,7 @@
     <string name="feature_glass_corner_radius_summary">The system\'s configured screen corner radius is smaller than the glass on some phones (Phone (3): 115 px configured, 127 px measured), so windows leaving the screen\'s edges showed uneven gaps in the corners. Uses the measured radius system-wide where one is known. Needs a reboot</string>
     <string name="nav_home">Home</string>
     <string name="app_settings_title">Settings</string>
-    <string name="bar_hint">The floating bar. Drag it anywhere; while you drag, it turns into a glass lens.</string>
+    <string name="bar_hint">The floating bar stays in place. Drag across it to switch menus; it turns into a liquid glass lens while you drag and when the menu changes.</string>
     <string name="bar_blur">Frost blur</string>
     <string name="bar_tint">Frost tint</string>
     <string name="bar_magnify">Lens magnification</string>

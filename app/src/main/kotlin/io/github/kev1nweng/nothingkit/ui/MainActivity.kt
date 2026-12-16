@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
                         var tab by rememberSaveable { mutableIntStateOf(0) }
                         val pages = rememberSaveableStateHolder()
                         BackHandler(enabled = tab != 0) { tab = 0 }
-                        GlassHost(style, tab, onTab = { tab = it }, onMove = { x, y -> restyle(style.copy(x = x, y = y)) }) {
+                        GlassHost(style, tab, onTab = { tab = it }) {
                             Crossfade(tab, label = "tab") { page ->
                                 pages.SaveableStateProvider(page) {
                                     if (page == 0) {
