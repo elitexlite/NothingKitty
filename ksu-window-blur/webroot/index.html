@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NothingKit WindowBlur</title>
+<!-- Theme and safe-area variables from the root manager's WebUI (KernelSU, WeaveMask, ...); the fallbacks below apply elsewhere. -->
+<link rel="stylesheet" href="/internal/colors.css">
+<link rel="stylesheet" href="/internal/insets.css">
+<style>
+:root {
+  --bg: var(--background, #fff);
+  --fg: var(--onBackground, #1b1b1f);
+  --card: var(--surfaceContainer, #f1f1f5);
+  --muted: var(--onSurfaceVariant, #5b5b62);
+  --accent: var(--primary, #d71921);
+  --on-accent: var(--onPrimary, #fff);
+  --line: var(--outlineVariant, #d0d0d6);
+  --good: #2e9e5b;
+  --bad: #d71921;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--background, #111114);
+    --fg: var(--onBackground, #e6e6ea);
+    --card: var(--surfaceContainer, #1d1d22);
+    --muted: var(--onSurfaceVariant, #a3a3ab);
+    --line: var(--outlineVariant, #36363d);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: calc(var(--window-inset-top, 0px) + 16px) 16px calc(var(--window-inset-bottom, 0px) + 24px);
+  max-width: 640px; margin-inline: auto;
+}
+h1 { font-size: 22px; margin: 4px 0 2px; }
+.sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; word-break: break-word; }
+.card { background: var(--card); border-radius: 22px; padding: 6px 16px; margin: 12px 0; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.row .t { flex: 1; min-width: 0; }
+.row .t b { display: block; font-weight: 600; }
+.row .t span { color: var(--muted); font-size: 13px; }
+.chip { font-size: 12px; font-weight: 600; border-radius: 99px; padding: 3px 10px; color: #fff; white-space: nowrap; }
+.chip.on { background: var(--good); } .chip.off { background: var(--bad); } .chip.na { background: var(--muted); }
+.note { color: var(--muted); font-size: 13px; padding: 10px 0; }
+.note.warn { color: var(--bad); }
+input[type=checkbox] { appearance: none; width: 50px; height: 30px; border-radius: 99px; background: var(--line); position: relative; flex: none; transition: background .15s; }
+input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
+input[type=checkbox]:checked { background: var(--accent); }
+input[type=checkbox]:checked::after { transform: translateX(20px); }
+select { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font: inherit; max-width: 46%; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+button { font: inherit; font-weight: 600; border: 0; border-radius: 99px; padding: 11px 18px; background: var(--card); color: var(--fg); }
+button.primary { background: var(--accent); color: var(--on-accent); }
+button:disabled { opacity: .5; }
+pre { white-space: pre-wrap; word-break: break-word; color: var(--muted); font-size: 12px; margin: 0; padding: 8px 0 12px; }
+</style>
+</head>
+<body>
+<h1>NothingKit WindowBlur</h1>
+<div class="sub" id="device">…</div>
+
+<div class="card" id="status"></div>
+
+<div class="card">
+  <label class="row"><div class="t"><b data-i="blur">Window blur</b><span data-i="blur_d">Turns on SurfaceFlinger's window blur. Phone (3a) ships it off, so nothing can be frosted until this is on.</span></div><input type="checkbox" id="blur"></label>
+  <label class="row"><div class="t"><b data-i="exp">GPU boost for blur</b><span data-i="exp_d">Tells the power HAL that frames with blur are heavy, so the GPU clocks up for them.</span></div><input type="checkbox" id="expensive"></label>
+  <label class="row"><div class="t"><b data-i="dev">Ignore "Disable window-level blurs"</b><span data-i="dev_d">After each boot, clears that Developer options switch if it is on.</span></div><input type="checkbox" id="devsetting"></label>
+  <div class="row"><div class="t"><b data-i="rend">Renderer</b><span data-i="rend_d">Experimental. System default is the safe choice; if the screen misbehaves after a change, set it back and reboot.</span></div>
+    <select id="renderer"><option value="default">System default</option><option value="skiavkthreaded">Vulkan</option><option value="skiaglthreaded">OpenGL</option></select></div>
+</div>
+
+<div class="btns">
+  <button class="primary" id="save" data-i="save">Save</button>
+  <button id="reboot" data-i="reboot">Reboot</button>
+  <button id="sysui" data-i="sysui">Restart System UI</button>
+  <button id="launcher" data-i="launcher">Restart launcher</button>
+</div>
+<div class="note" data-i="foot">Saved options apply from the next boot. Restarting System UI or the launcher is only for the NothingKit hooks.</div>
+<pre id="log"></pre>
+
+<script>
+const I18N = {
+  zh: {
+    blur: "窗口模糊", blur_d: "开启 SurfaceFlinger 的窗口模糊。Phone (3a) 出厂关闭，开启前无法显示毛玻璃。",
+    exp: "模糊时提升 GPU", exp_d: "告诉电源 HAL 含模糊的帧开销较大，从而提高 GPU 频率。",
+    dev: "忽略“禁用窗口级模糊”", dev_d: "每次开机后，如果开发者选项中的该开关已开启则自动关闭。",
+    rend: "渲染器", rend_d: "实验性。系统默认最稳妥；若更改后屏幕异常，请改回并重启。",
+    save: "保存", reboot: "重启", sysui: "重启系统界面", launcher: "重启桌面",
+    foot: "保存的选项在下次开机后生效。重启系统界面或桌面只用于 NothingKit 的 Hook。",
+  },
+};
+const lang = (navigator.language || "en").slice(0, 2);
+document.querySelectorAll("[data-i]").forEach(el => { const s = I18N[lang]?.[el.dataset.i]; if (s) el.textContent = s; });
+
+const $ = id => document.getElementById(id);
+let moduleDir = "/data/adb/modules/nothingkit_window_blur";
+try {
+  const reportedDir = JSON.parse(window.ksu?.moduleInfo?.() || "{}").moduleDir;
+  if (typeof reportedDir === "string" && /^\/data\/adb\/modules\/[A-Za-z0-9._-]+$/.test(reportedDir)) moduleDir = reportedDir;
+} catch (e) {}
+const nk = a => `sh '${moduleDir}/nkblur.sh' ${a}`;
+
+let seq = 0;
+// KernelSU-style bridge: exec(cmd, options, callbackName); the callback gets (code, stdout, stderr).
+function sh(cmd) {
+  return new Promise(resolve => {
+    if (!window.ksu?.exec) return resolve({ code: -1, out: "", err: "Open this page from your root manager's module WebUI." });
+    const cb = "nkcb" + (++seq) + "_" + Date.now();
+    window[cb] = (code, out, err) => { delete window[cb]; resolve({ code, out: out || "", err: err || "" }); };
+    ksu.exec(cmd, "{}", cb);
+  });
+}
+const log = t => { $("log").textContent = t; };
+const chip = (cls, text) => `<span class="chip ${cls}">${text}</span>`;
+let st = {};
+
+async function refresh() {
+  const r = await sh(nk("status"));
+  st = Object.fromEntries(r.out.split("\n").filter(l => l.includes("=")).map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  if (r.code !== 0 && !st.model) return log(r.err || "Could not read the status.");
+  $("device").textContent = `${st.model || "?"} · ${st.build || "?"}`;
+  const live = st.live_blur === "1", saved = st.conf_blur === "1";
+  const rows = [
+    ["Window blur now", live ? chip("on", "ON") : chip("off", "OFF")],
+    ["After the next boot", saved ? chip("on", "ON") : chip("off", "OFF")],
+    ["NothingKit app", st.app ? chip("on", "installed") : chip("na", "not found")],
+  ].map(([k, v]) => `<div class="row"><div class="t"><b>${k}</b></div>${v}</div>`).join("");
+  let hint = "";
+  if (saved && !live) hint = "Reboot to turn the blur on.";
+  else if (!saved && live) hint = "Reboot to turn the blur off.";
+  else if (live && st.dev_disable_blurs === "1") hint = "Developer options' “Disable window-level blurs” is on and keeps the blur off; reboot to clear it (or turn it off yourself).";
+  else if (live && st.battery_saver === "1") hint = "Battery saver pauses the blur while it is on.";
+  $("status").innerHTML = rows + (hint ? `<div class="note warn">${hint}</div>` : "");
+  $("blur").checked = saved;
+  $("expensive").checked = st.conf_expensive === "1";
+  $("devsetting").checked = st.conf_devsetting === "1";
+  $("renderer").value = st.conf_renderer || "default";
+}
+
+async function save() {
+  const want = {
+    blur: $("blur").checked ? 1 : 0,
+    expensive: $("expensive").checked ? 1 : 0,
+    devsetting: $("devsetting").checked ? 1 : 0,
+    renderer: $("renderer").value,
+  };
+  const cmds = Object.entries(want).map(([k, v]) => nk(`set ${k} ${v}`)).join(" && ");
+  const r = await sh(cmds);
+  log(r.code === 0 ? "Saved. Reboot to apply." : (r.err || "Could not save."));
+  await refresh();
+}
+
+function confirmed(btn, label, run) {
+  let armed = 0;
+  btn.addEventListener("click", async () => {
+    if (!armed) { armed = setTimeout(() => { armed = 0; btn.textContent = label; }, 3000); btn.textContent = "Tap again"; return; }
+    clearTimeout(armed); armed = 0; btn.textContent = label; await run();
+  });
+}
+
+$("save").addEventListener("click", save);
+confirmed($("reboot"), $("reboot").textContent, () => sh("reboot"));
+$("sysui").addEventListener("click", async () => { await sh("killall com.android.systemui"); log("System UI restarted."); });
+$("launcher").addEventListener("click", async () => { await sh("killall com.nothing.launcher"); log("Launcher restarted."); });
+refresh();
+</script>
+</body>
+</html>

@@ -67,6 +67,7 @@ the affected process restarts; the settings page has a "Restart scope" action in
 | Lock screen media player spacing | Spaces the media player from widgets and notifications on the widget grid's row spacing | |
 | Even lock screen shortcut margins | Flashlight and camera buttons sit as far from the bottom as from the sides, and disappear with the rest of the lock screen on unlock | |
 | Hide the handle on the lock screen | Hides the gesture handle (the gesture still works) and centers the hint text below the fingerprint sensor | Nothing Launcher |
+| Frosted lockscreen shortcuts | The flashlight and camera buttons lose their solid plate and become frosted glass, drawn with the lockscreen widgets' pre-blurred wallpaper, so it needs no system window blur ([after NothingLayer](https://github.com/Ak1o-T/NothingLayer)) | Glass outline draws its line on them |
 | Better wake / sleep animations | Lock screen elements rise and fade in on wake (500ms easeOutExpo) and fade out on sleep instead of vanishing. Tuned for AOD off, outside the AOD schedule and always-on | |
 | AOD widget crossfade | Widgets crossfade between their normal and AOD styles instead of switching instantly | |
 | Unlock zoom animation | The app or home screen zooms from 80% to full screen on a spring on unlock, replacing the slide-up; also when the fingerprint unlocks straight from a dark screen | |
@@ -115,7 +116,8 @@ All of these need Nothing Launcher in the scope.
 | Smoother app animations | App open, swipe home, recents (including cards closing a gap) and the app drawer run easeOutExpo at your release speed, or the fluid windows' springs when those are on; under a swipe up from an app the home screen stays visible, and the small-window tip flies in and out | |
 | Blur for app transitions and recents | Opening and closing apps and entering recents blur the wallpaper and icons (AOSP depth blur) | |
 | Lighter launcher main thread | Skips work the launcher redoes on its main thread at each gesture and on every frame the home screen fades | |
-| Frosted app icons | Uses Nothing OS's frosted wallpaper backdrop behind home-screen and folder icons, with themed plates in app drawer and search ([adapted from NothingBlurIcons](https://github.com/Ak1o-T/NothingBlurIcons)) | Nothing Launcher and [Nothing IconGen](https://github.com/linuxct/nothing-icongen); disable standalone NothingBlurIcons first |
+| Frosted glass icons | Nothing OS's frosted wallpaper backdrop behind app icons, with a built-in icon generator: monochrome, color glass or stock, glyph size and detail contrast. The home screen (with folders and drag and drop) and the app drawer each have their own settings under **Icon glass** ([engine adapted from NothingLayer](https://github.com/Ak1o-T/NothingLayer) and NothingBlurIcons) | Nothing Launcher. No icon pack needed; disable standalone NothingBlurIcons / NothingLayer first |
+| Glass drawer search bar and hidden apps | Makes the drawer's search bar, the hidden apps button and the hidden apps page translucent like the drawer's cards. Matched by view name; add names in **Icon glass** if one stays solid | Frosted app drawer |
 | Frosted app drawer | A translucent app drawer over a blurred wallpaper, with translucent cards and search results | |
 | App drawer back gesture | No predictive-back shrink, a lighter pull-back when swiping home, and a quick easeOutExpo close | |
 | One-handed reach | Swipe up from the right edge of the home screen to pull the icons toward the bottom-right corner; slide onto one and lift to open it | |
@@ -139,7 +141,7 @@ recents cards rise when you open recents from the recents key or the home screen
 | --- | --- | --- |
 | Light / dark wallpapers | Pick a picture for light mode and one for dark mode on the module's Wallpaper page. SystemUI's wallpaper renderer keeps both decoded on the GPU and redraws when the theme changes, without setting the wallpaper through the system (dynamic colors keep following the system wallpaper). A mode with no picture shows the system wallpaper; Lucent's frosted cards follow the picture shown | Nothing Launcher |
 | Lucent: live blur | In the Lucent theme, lock screen and home screen widgets, folders and the search box blur what is behind them live, instead of Nothing's pre-blurred (and sometimes misaligned) wallpaper image | Nothing Launcher |
-| Glass rim | A sharpened edge in the style of iOS 27 glass (dark outer hairline, light inner hairline lit at the corners) on blurred cards: notification cards and panel, QS tiles and brightness slider, volume panels, app drawer cards and Essential Search panels, Lucent widgets / folders / search box | The element's own blur feature |
+| Glass outline | The thin line around glass surfaces; one switch removes it everywhere. A sharpened edge in the style of iOS 27 glass (dark outer hairline, light inner hairline lit at the corners) on blurred cards: notification cards and panel, QS tiles and brightness slider, volume panels, app drawer cards and Essential Search panels, Lucent widgets / folders / search box | The element's own blur feature |
 
 ### Display
 
@@ -196,15 +198,14 @@ Optional; each one goes with a feature. KernelSU 3.x needs a metamodule (for exa
 | [`ksu-aosp-sounds`](ksu-aosp-sounds/) | "Use AOSP sounds" | Also adds AOSP ringtones, notification sounds and alarms |
 | [`ksu-sarasa-font`](ksu-sarasa-font/) | Custom system fonts | Reboot after choosing a font |
 | [`ksu-rackdefocus`](ksu-rackdefocus/) | All blur, fluid app windows' genie | Replaces SurfaceFlinger's window blur with a lens-defocus blur and adds the shader that draws the app window's genie, by patching the phone's own SurfaceFlinger. A prebuilt zip only matches the firmware it was built for; build your own with `build.sh` |
-| [`ksu-window-blur`](ksu-window-blur/) | All blur on phones that ship it off, such as Phone (3a) | Only sets system properties. Reboot after installing; build the Magisk/KernelSU ZIP with `bash ksu-window-blur/build.sh` |
+| [`ksu-window-blur`](ksu-window-blur/) | All blur on phones that ship it off, such as Phone (3a) | Sets system properties and has a WebUI (KernelSU, WeaveMask, Magisk-based managers with WebUI) for its options. Reboot after installing. CI builds the ZIP next to the APK; or `bash ksu-window-blur/build.sh` |
 
 ## Build
 
 Needs JDK 17+ and the Android SDK (compileSdk 37.2).
-GitHub Actions builds the release APK and WindowBlur module on pushes to `main`, pull requests
-targeting `main`, and manual runs. The module ZIP is also copied to the repository root by
-`bash ksu-window-blur/build.sh`; CI publishes the checked-in module ZIP after verifying it matches
-the source properties. Push a `v*` tag to publish a GitHub Release with the standalone
+GitHub Actions builds the release APK and, from the `ksu-window-blur/` folder, the WindowBlur module
+ZIP on pushes to `main`, pull requests targeting `main`, and manual runs; both are uploaded as
+separate artifacts. Nothing built is checked in. Push a `v*` tag to publish a GitHub Release with the standalone
 APK, the standalone WindowBlur Magisk module, a bundle ZIP containing both and their SHA-256
 checksums, and the checksum file. Releases use the signing fallback documented below unless a
 release key is configured in the build environment. Dependabot checks GitHub Actions and Gradle

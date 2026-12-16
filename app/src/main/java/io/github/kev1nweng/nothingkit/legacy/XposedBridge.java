@@ -23,6 +23,10 @@ public final class XposedBridge {
         }
     }
 
+    public static void hookMethod(Executable target, XC_MethodHook callback) {
+        hook(target, callback);
+    }
+
     public static void hookAllConstructors(Class<?> type, XC_MethodHook callback) {
         for (Executable constructor : type.getDeclaredConstructors()) hook(constructor, callback);
     }
@@ -36,7 +40,7 @@ public final class XposedBridge {
             try {
                 callback.beforeHookedMethod(param);
             } catch (Throwable t) {
-                Log.e(TAG, "Icon blur: before " + target.getName(), t);
+                Log.e(TAG, "Legacy hook: before " + target.getName(), t);
                 param.returnEarly = false;
             }
             if (param.returnEarly) return param.getResult();
@@ -46,7 +50,7 @@ public final class XposedBridge {
             try {
                 callback.afterHookedMethod(param);
             } catch (Throwable t) {
-                Log.e(TAG, "Icon blur: after " + target.getName(), t);
+                Log.e(TAG, "Legacy hook: after " + target.getName(), t);
                 return result;
             }
             return param.getResult();

@@ -65,10 +65,7 @@ jobs:
           module_path="dist/${module_name}"
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "$apk_path"
-          cp nothingkit-window-blur.zip "$module_path"
-          for file in module.prop system.prop; do
-            unzip -p "$module_path" "$file" | cmp - "ksu-window-blur/$file"
-          done
+          bash ksu-window-blur/build.sh "$module_path"
           (
             cd dist
             sha256sum "${base_name}.apk" "${module_name}" > SHA256SUMS.txt
@@ -97,6 +94,15 @@ jobs:
           archive: false
           retention-days: 30
 
+      - name: Upload WindowBlur module
+        id: upload_module
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/${{ steps.package.outputs.module_name }}
+          if-no-files-found: error
+          archive: false
+          retention-days: 30
+
       - name: Upload release assets
         id: upload_assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -117,6 +123,7 @@ jobs:
           MODULE_NAME: ${{ steps.package.outputs.module_name }}
           APP_VERSION: ${{ steps.package.outputs.version }}
           APK_ARTIFACT_URL: ${{ steps.upload_apk.outputs.artifact-url }}
+          MODULE_ARTIFACT_URL: ${{ steps.upload_module.outputs.artifact-url }}
           ASSETS_ARTIFACT_URL: ${{ steps.upload_assets.outputs.artifact-url }}
         shell: bash
         run: |
@@ -128,7 +135,8 @@ jobs:
             echo "| Download | Contents |"
             echo "| --- | --- |"
             echo "| [**Standalone APK**]($APK_ARTIFACT_URL) | Direct APK file (\`$APK_NAME\`) |"
-            echo "| [**Release assets**]($ASSETS_ARTIFACT_URL) | APK, APK bundle ZIP (\`$ZIP_NAME\`), WindowBlur Magisk module (\`$MODULE_NAME\`), and checksums |"
+            echo "| [**WindowBlur module**]($MODULE_ARTIFACT_URL) | Root module ZIP (\`$MODULE_NAME\`): flash it next to the APK, then open its WebUI |"
+            echo "| [**Release assets**]($ASSETS_ARTIFACT_URL) | APK, APK bundle ZIP (\`$ZIP_NAME\`), WindowBlur module, and checksums |"
             echo
             echo "The current Gradle release configuration signs with the debug key unless a release key is configured."
             echo

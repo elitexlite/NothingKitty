@@ -62,6 +62,7 @@
 | 锁屏媒体播放器样式优化 | 媒体播放器与上方小组件、下方通知的间距与小组件网格行距一致 | |
 | 统一锁屏快捷按钮边距 | 手电筒和相机按钮到底部的距离与到两侧的距离相同；解锁时与锁屏其他内容一起消失 | |
 | 锁屏隐藏小白条 | 锁屏时隐藏手势导航条（手势不受影响），提示文字移到指纹与底边正中间 | Nothing Launcher |
+| 毛玻璃锁屏快捷按钮 | 手电筒和相机按钮去掉实心底板，改为毛玻璃，使用锁屏小组件同款的预模糊壁纸，不需要系统窗口模糊（[参考 NothingLayer](https://github.com/Ak1o-T/NothingLayer)） | 玻璃边框线会在其上绘制 |
 | 亮屏 / 熄屏动画优化 | 亮屏时锁屏元素以 500ms easeOutExpo 上浮淡入，熄屏时淡出而不是瞬间消失；AOD 关闭、定时未到和常亮三种模式分别适配 | |
 | AOD 小组件交叉渐变 | 进出息屏显示时，小组件在正常样式和 AOD 样式之间交叉渐变，而不是瞬间切换 | |
 | 解锁放大动画 | 解锁时应用或桌面从 80% 大小以弹簧动画放大到全屏，取代原来的上浮；熄屏下直接指纹解锁时同样生效 | |
@@ -107,7 +108,8 @@ AOSP 快捷设置。通知栏透明需开启“毛玻璃通知栏”；“通知
 | 应用动画优化 | 打开应用、上滑回桌面、多任务（含划掉卡片后的补位）和应用抽屉改用跟随松手速度的 easeOutExpo，开启流体窗口时改用其弹簧；从应用上滑时桌面在后方保持可见，小窗提示飞入飞出 | |
 | 应用开闭与多任务模糊 | 打开、关闭应用和进入多任务时壁纸和图标逐渐模糊（AOSP 的景深模糊） | |
 | 精简桌面主线程开销 | 去掉桌面主线程在每次手势开始、桌面每帧淡入淡出时重复做的工作 | |
-| 毛玻璃应用图标 | 使用 Nothing OS 的磨砂壁纸背景处理桌面和文件夹图标，并在应用抽屉和搜索中显示主题图标底板（[改编自 NothingBlurIcons](https://github.com/Ak1o-T/NothingBlurIcons)） | Nothing Launcher 与 [Nothing IconGen](https://github.com/linuxct/nothing-icongen)；先停用独立版 NothingBlurIcons |
+| 毛玻璃图标 | 用 Nothing OS 的磨砂壁纸背景处理应用图标，内置图标生成器：单色、彩色玻璃或原图标，可调图标大小和细节对比度。桌面（含文件夹和拖动）与应用抽屉在**图标玻璃**中分别设置（[引擎改编自 NothingLayer](https://github.com/Ak1o-T/NothingLayer) 与 NothingBlurIcons） | Nothing Launcher，无需图标包；先停用独立版 NothingBlurIcons / NothingLayer |
+| 毛玻璃抽屉搜索栏与隐藏应用 | 让抽屉的搜索栏、隐藏应用按钮和隐藏应用页面像抽屉卡片一样半透明。按视图名称匹配；如仍有实心部分，可在**图标玻璃**中补充名称 | 毛玻璃应用抽屉 |
 | 毛玻璃应用抽屉 | 应用抽屉半透明并模糊壁纸，分类卡片和搜索结果略微半透明 | |
 | 应用抽屉返回手势 | 去掉预测性返回的缩小，上滑回桌面的回拉更轻，松手后以 easeOutExpo 快速收起 | |
 | 单手触达 | 在桌面右边缘上滑，图标收拢到右下角，滑到图标上松手即可打开 | |
@@ -129,7 +131,7 @@ AOSP 快捷设置。通知栏透明需开启“毛玻璃通知栏”；“通知
 | --- | --- | --- |
 | 浅色 / 深色壁纸 | 在模块的壁纸页分别为浅色和深色模式选一张图片。SystemUI 的壁纸渲染器把两张图都常驻在 GPU 上，切换深浅色时直接重绘，不经过系统的设置壁纸接口（动态取色仍跟随系统壁纸）。没选图片的模式显示系统壁纸；Lucent 毛玻璃卡片跟随当前显示的图片 | Nothing Launcher |
 | Lucent 实时模糊 | Lucent 主题下，锁屏和主屏幕的小组件、文件夹、搜索框实时模糊后方内容，而不是用 Nothing 预先模糊（可能错位）的壁纸图片 | Nothing Launcher |
-| 玻璃边框 | 给模糊卡片加 iOS 27 玻璃风格的锐化边缘（外圈暗线、内圈在边角高光的亮线）：通知卡片和通知面板、QS 磁贴和亮度条、音量条面板、应用抽屉卡片和 Essential Search 面板、Lucent 小组件 / 文件夹 / 搜索框 | 对应元素的模糊功能 |
+| 玻璃边框线 | 玻璃表面周围的细线，一个开关即可在各处关闭。给模糊卡片加 iOS 27 玻璃风格的锐化边缘（外圈暗线、内圈在边角高光的亮线）：通知卡片和通知面板、QS 磁贴和亮度条、音量条面板、应用抽屉卡片和 Essential Search 面板、Lucent 小组件 / 文件夹 / 搜索框 | 对应元素的模糊功能 |
 
 ### 显示
 
@@ -185,7 +187,7 @@ AOSP 快捷设置。通知栏透明需开启“毛玻璃通知栏”；“通知
 | [`ksu-aosp-sounds`](ksu-aosp-sounds/) | “使用 AOSP 音效” | 同时加入 AOSP 的铃声、通知音和闹钟 |
 | [`ksu-sarasa-font`](ksu-sarasa-font/) | 自定义系统字体 | 选中字体后需重启 |
 | [`ksu-rackdefocus`](ksu-rackdefocus/) | 所有模糊效果、流体窗口的 genie | 通过修补手机自己的 SurfaceFlinger，把系统窗口模糊换成镜头散焦风格，并加入绘制应用窗口 genie 变形的着色器。预构建的 zip 只适用于构建时的固件，其他固件请用 `build.sh` 自行构建 |
-| [`ksu-window-blur`](ksu-window-blur/) | 出厂关闭模糊的手机（如 Phone (3a)）上的所有模糊效果 | 只设置系统属性，安装后需重启；运行 `bash ksu-window-blur/build.sh` 构建 Magisk/KernelSU ZIP |
+| [`ksu-window-blur`](ksu-window-blur/) | 出厂关闭模糊的手机（如 Phone (3a)）上的所有模糊效果 | 设置系统属性，并带有 WebUI（KernelSU、WeaveMask 等支持 WebUI 的管理器）用于调整选项。安装后需重启。CI 会和 APK 一起构建 ZIP；或运行 `bash ksu-window-blur/build.sh` |
 
 ## 构建
 
@@ -196,8 +198,8 @@ AOSP 快捷设置。通知栏透明需开启“毛玻璃通知栏”；“通知
 bash ksu-window-blur/build.sh
 ```
 
-APK 在 `app/build/outputs/apk/debug/`；窗口模糊模块 ZIP 在仓库根目录。GitHub Actions 会同时构建
-release APK 和 WindowBlur 模块，并检查仓库中的模块 ZIP 与源属性一致；推送 `v*` 标签时会发布 APK、独立的 Magisk 模块 ZIP、包含两者与 SHA-256
+APK 在 `app/build/outputs/apk/debug/`；窗口模糊模块 ZIP 在仓库根目录（已加入 .gitignore）。GitHub Actions 会同时从
+`ksu-window-blur/` 文件夹构建 release APK 和 WindowBlur 模块，分别作为独立产物上传，不提交任何构建结果；推送 `v*` 标签时会发布 APK、独立的 Magisk 模块 ZIP、包含两者与 SHA-256
 校验和的压缩包，以及校验和文件。Release 包从 `local.properties` 的
 `release.storeFile` / `release.storePassword` / `release.keyAlias` 读取签名密钥，没有时用 debug 密钥。
 

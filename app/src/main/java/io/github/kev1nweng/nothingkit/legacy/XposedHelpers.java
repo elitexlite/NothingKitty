@@ -6,7 +6,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
-/** The legacy reflection helpers that NothingBlurIcons uses. Failures throw, as in Xposed. */
+/** Reflection compatibility helpers used by the bundled icon hooks; failures throw as in Xposed. */
 public final class XposedHelpers {
     public static Class<?> findClass(String name, ClassLoader loader) {
         try {

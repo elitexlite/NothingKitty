@@ -42,6 +42,8 @@ import kotlin.math.roundToInt
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -59,6 +61,7 @@ import io.github.kev1nweng.nothingkit.R
 import io.github.kev1nweng.nothingkit.shared.Category
 import io.github.kev1nweng.nothingkit.shared.Feature
 import io.github.kev1nweng.nothingkit.shared.Features
+import io.github.kev1nweng.nothingkit.shared.IconGlass
 import io.github.kev1nweng.nothingkit.shared.ModulePrefs
 import io.github.kev1nweng.nothingkit.shared.Packages
 import io.github.libxposed.service.XposedService
@@ -85,9 +88,10 @@ fun HomeScreen(
     HomePage(service, store, sections.keys.toList(), sections, analysis, onAnalyze, onOpen)
 }
 
-/** The gear tab: everything adjustable about the floating bar. */
+/** The gear tab: the floating bar's looks, the glass outline, and the way to the icon settings. */
 @Composable
-fun AppSettingsScreen(style: BarStyle, onStyle: (BarStyle) -> Unit) {
+fun AppSettingsScreen(service: XposedService?, style: BarStyle, onStyle: (BarStyle) -> Unit) {
+    val store = rememberStore(service)
     SettingsScaffold(title = stringResource(R.string.app_settings_title), onBack = null) {
         item {
             Text(
@@ -98,12 +102,189 @@ fun AppSettingsScreen(style: BarStyle, onStyle: (BarStyle) -> Unit) {
             )
         }
         segmented(barSettings) { setting, shape -> BarSlider(setting, style, onStyle, shape) }
+        item { Box(Modifier.height(2.dp)) }
+        item {
+            SwitchRow(stringResource(R.string.bar_outline), style.outline, true, RoundedCornerShape(24.dp)) { onStyle(style.copy(outline = it)) }
+        }
+        item { SectionLabel(R.string.glass_section) }
+        item {
+            // The thin line around every glass surface, the bar's own included: one place to turn it off.
+            FeatureRow(Features.GLASS_RIM, store, enabled = store.isOn(Category.WALLPAPER), shape = RoundedCornerShape(24.dp))
+        }
+        item { Box(Modifier.height(8.dp)) }
+        item { IconGlassLink() }
         item {
             TextButton(onClick = { onStyle(BarStyle()) }, modifier = Modifier.padding(top = 8.dp)) {
                 Text(stringResource(R.string.bar_reset))
             }
         }
     }
+}
+
+@Composable
+private fun SectionLabel(@StringRes title: Int) {
+    Text(
+        stringResource(title),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp),
+    )
+}
+
+/** A plain switch row, for options that are not features. */
+@Composable
+private fun SwitchRow(title: String, on: Boolean, enabled: Boolean, shape: RoundedCornerShape, onChange: (Boolean) -> Unit) {
+    Surface(checked = on, onCheckedChange = onChange, enabled = enabled, shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) {
+        ListItem(
+            headlineContent = { Text(title) },
+            trailingContent = { Switch(checked = on, enabled = enabled, onCheckedChange = null) },
+            colors = ListItemDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                headlineColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            ),
+        )
+    }
+}
+
+/** The way into [IconGlassScreen]. */
+@Composable
+private fun IconGlassLink() {
+    val context = LocalContext.current
+    Surface(
+        onClick = { context.startActivity(IconGlassActivity.intent(context)) },
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        ListItem(
+            headlineContent = { Text(stringResource(R.string.icon_glass_title)) },
+            supportingContent = { Text(stringResource(R.string.icon_glass_summary)) },
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        )
+    }
+}
+
+// ---- Icon glass: the home screen and the app drawer each have their own ----
+
+private sealed interface IconRow
+private class IconSwitch(val key: String, @param:StringRes val label: Int) : IconRow
+private class IconStyle(val key: String) : IconRow
+private class IconSlider(val key: String, @param:StringRes val label: Int, val range: IntRange, val default: Int) : IconRow
+
+private val homeRows = listOf(
+    IconSwitch(IconGlass.HOME_FROSTED, R.string.icon_glass_frosted),
+    IconSwitch(IconGlass.HOME_FOLDERS, R.string.icon_glass_folders),
+    IconSwitch(IconGlass.HOME_DRAG, R.string.icon_glass_drag),
+    IconStyle(IconGlass.HOME_STYLE),
+    IconSlider(IconGlass.HOME_SCALE, R.string.icon_glass_scale, IconGlass.SCALE_RANGE, IconGlass.DEFAULT_SCALE),
+    IconSlider(IconGlass.HOME_CONTRAST, R.string.icon_glass_contrast, IconGlass.CONTRAST_RANGE, IconGlass.DEFAULT_CONTRAST),
+)
+
+private val drawerRows = listOf(
+    IconSwitch(IconGlass.DRAWER_FROSTED, R.string.icon_glass_frosted),
+    IconStyle(IconGlass.DRAWER_STYLE),
+    IconSlider(IconGlass.DRAWER_SCALE, R.string.icon_glass_scale, IconGlass.SCALE_RANGE, IconGlass.DEFAULT_SCALE),
+    IconSlider(IconGlass.DRAWER_CONTRAST, R.string.icon_glass_contrast, IconGlass.CONTRAST_RANGE, IconGlass.DEFAULT_CONTRAST),
+)
+
+/** Frosted glass icons, set separately for the home screen (with folders and dragging) and the app drawer. */
+@Composable
+fun IconGlassScreen(service: XposedService?, onBack: () -> Unit) {
+    val store = rememberStore(service)
+    val launcherOn = store.isOn(Category.LAUNCHER)
+    val on = launcherOn && store.editable
+    SettingsScaffold(title = stringResource(R.string.icon_glass_title), onBack = onBack) {
+        item { FeatureRow(Features.ICON_BLUR, store, enabled = launcherOn, shape = RoundedCornerShape(24.dp)) }
+        item { SectionLabel(R.string.icon_glass_home) }
+        segmented(homeRows) { row, shape -> IconRowView(row, store, on && store.isOn(Features.ICON_BLUR), shape) }
+        item { SectionLabel(R.string.icon_glass_drawer) }
+        segmented(drawerRows) { row, shape -> IconRowView(row, store, on && store.isOn(Features.ICON_BLUR), shape) }
+        item { Box(Modifier.height(16.dp)) }
+        item { FeatureRow(Features.DRAWER_GLASS_EXTRAS, store, enabled = launcherOn, shape = RoundedCornerShape(24.dp)) }
+        item { DrawerNamesField(store, on && store.isOn(Features.DRAWER_GLASS_EXTRAS)) }
+        item {
+            Text(
+                stringResource(R.string.category_restart_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun IconRowView(row: IconRow, store: SettingsStore, enabled: Boolean, shape: RoundedCornerShape) {
+    when (row) {
+        is IconSwitch -> {
+            var on by remember { mutableStateOf(store.getBool(row.key, true)) }
+            SwitchRow(stringResource(row.label), on, enabled, shape) { on = it; store.putBool(row.key, it) }
+        }
+        is IconStyle -> {
+            var style by remember { mutableStateOf(store.getString(row.key, IconGlass.MONOCHROME)) }
+            Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Text(stringResource(R.string.icon_glass_style), style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            IconGlass.MONOCHROME to R.string.icon_glass_style_monochrome,
+                            IconGlass.COLOR_GLASS to R.string.icon_glass_style_color,
+                            IconGlass.SYSTEM to R.string.icon_glass_style_system,
+                        ).forEach { (value, label) ->
+                            val selected = style == value
+                            Surface(
+                                onClick = { style = value; store.putString(row.key, value) },
+                                enabled = enabled,
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(
+                                    stringResource(label),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        is IconSlider -> {
+            var value by remember { mutableFloatStateOf(store.getInt(row.key, row.default).coerceIn(row.range).toFloat()) }
+            Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(row.label), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text("${value.roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Slider(
+                        value = value,
+                        onValueChange = { value = it },
+                        // The icons are regenerated on each change: commit when the finger lifts.
+                        onValueChangeFinished = { store.putInt(row.key, value.roundToInt()) },
+                        valueRange = row.range.first.toFloat()..row.range.last.toFloat(),
+                        enabled = enabled,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Extra view names for [Features.DRAWER_GLASS_EXTRAS]: anything the defaults miss. */
+@Composable
+private fun DrawerNamesField(store: SettingsStore, enabled: Boolean) {
+    var names by remember { mutableStateOf(store.getString(IconGlass.DRAWER_NAMES, "")) }
+    OutlinedTextField(
+        value = names,
+        onValueChange = { names = it; store.putString(IconGlass.DRAWER_NAMES, it) },
+        enabled = enabled,
+        singleLine = true,
+        label = { Text(stringResource(R.string.icon_glass_names)) },
+        supportingText = { Text(stringResource(R.string.icon_glass_names_hint)) },
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    )
 }
 
 private class BarSetting(
@@ -177,6 +358,16 @@ private class SettingsStore private constructor(private val prefs: SharedPrefere
         prefs?.edit()?.putInt(key, value)?.apply()
     }
 
+    fun getBool(key: String, default: Boolean): Boolean = prefs?.getBoolean(key, default) ?: default
+    fun putBool(key: String, value: Boolean) {
+        prefs?.edit()?.putBoolean(key, value)?.apply()
+    }
+
+    fun getString(key: String, default: String): String = prefs?.getString(key, default) ?: default
+    fun putString(key: String, value: String) {
+        prefs?.edit()?.putString(key, value)?.apply()
+    }
+
     private fun write(key: String, on: Boolean) {
         values[key] = on
         prefs?.edit()?.putBoolean(key, on)?.apply()
@@ -235,6 +426,10 @@ private fun CategoryPage(service: XposedService?, category: Category, features: 
         item { Box(Modifier.height(8.dp)) }
         segmented(features) { feature, shape ->
             FeatureRow(feature, store, enabled = masterOn, shape = shape)
+        }
+        if (category == Category.LAUNCHER) {
+            item { Box(Modifier.height(8.dp)) }
+            item { IconGlassLink() }
         }
         if (category == Category.WALLPAPER) {
             item { Box(Modifier.height(8.dp)) }

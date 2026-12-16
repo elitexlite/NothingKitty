@@ -66,12 +66,15 @@ data class BarStyle(
     /** Place, as fractions of the free space. */
     val x: Float = 0.5f,
     val y: Float = 1f,
+    /** The thin line around the bar and lens. */
+    val outline: Boolean = true,
 ) {
     fun save(prefs: SharedPreferences) {
         prefs.edit()
             .putFloat("bar_blur", blur).putFloat("bar_tint", tint)
             .putFloat("bar_magnify", magnify).putFloat("bar_bend", bend).putFloat("bar_fringe", fringe)
             .putFloat("bar_size", size).putFloat("bar_x", x).putFloat("bar_y", y)
+            .putBoolean("bar_outline", outline)
             .apply()
     }
 
@@ -83,6 +86,7 @@ data class BarStyle(
                 prefs.getFloat("bar_magnify", d.magnify), prefs.getFloat("bar_bend", d.bend),
                 prefs.getFloat("bar_fringe", d.fringe), prefs.getFloat("bar_size", d.size),
                 prefs.getFloat("bar_x", d.x), prefs.getFloat("bar_y", d.y),
+                prefs.getBoolean("bar_outline", d.outline),
             )
         }
     }
@@ -193,7 +197,13 @@ fun GlassHost(
                         drawRect(surface.copy(alpha = lerp(style.tint, 0.06f, t)))
                         drawContent()
                     }
-                    .border(1.dp, Color.White.copy(alpha = 0.18f + 0.3f * lens.coerceIn(0f, 1f)), CircleShape)
+                    .then(
+                        if (style.outline) {
+                            Modifier.border(1.dp, Color.White.copy(alpha = 0.18f + 0.3f * lens.coerceIn(0f, 1f)), CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .pointerInput(freeX, freeY, style.x, style.y) {
                         detectDragGestures(
                             onDragStart = { dragging = true },

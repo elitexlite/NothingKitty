@@ -1,6 +1,6 @@
 package io.github.kev1nweng.nothingkit.legacy;
 
-/** The part of the legacy callback API that NothingBlurIcons uses. */
+/** The callback compatibility layer used by the bundled icon hooks. */
 public abstract class XC_MethodHook {
     public static final class MethodHookParam {
         public Object thisObject;

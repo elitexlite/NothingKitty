@@ -43,8 +43,8 @@
     <string name="feature_ime_hide_keyboard_button_title">键盘下方显示收起键盘</string>
     <string name="feature_ime_hide_keyboard_button_summary">把键盘下方的 Essential Voice 按钮换成 AOSP 的收起键盘按钮（向下箭头），两个按钮的颜色跟随系统深色模式，而不是键盘的设置。需把所用输入法加入模块作用域，并强行停止该输入法后生效</string>
     <string name="feature_nav_handle_aosp_width_summary">把底部手势导航条从 Nothing 的 48dp 恢复到原生 Android 的宽度（手机上为 108dp）</string>
-    <string name="feature_icon_blur_title">毛玻璃应用图标</string>
-    <string name="feature_icon_blur_summary">桌面与文件夹图标背后显示毛玻璃。需安装并选用 Nothing IconGen 图标包；先停用独立版 NothingBlurIcons</string>
+    <string name="feature_icon_blur_title">毛玻璃图标</string>
+    <string name="feature_icon_blur_summary">应用图标背后显示毛玻璃，内置图标生成器，无需图标包。桌面和应用抽屉各有独立的样式、大小和对比度：在下方打开“图标玻璃”</string>
     <string name="feature_launcher_system_dimens_title">小白条恢复原来的高度</string>
     <string name="feature_launcher_system_dimens_summary">Nothing OS 2611271550 的桌面按错误的编号读取几个系统尺寸，小白条因此下移了 4.5dp；改为按名称读取，恢复原位</string>
     <string name="feature_drawer_blur_title">毛玻璃应用抽屉</string>
@@ -77,8 +77,8 @@
     <string name="feature_shade_qs_expo_summary">下拉栏在首排磁贴（QQS）和完整快捷设置（QS）之间切换时，改用平滑的弹簧收尾；滑动松手时带上手指的速度</string>
     <string name="feature_notification_card_blur_title">通知卡片背景模糊</string>
     <string name="feature_notification_card_blur_summary">通知横幅和锁屏通知变为半透明，并模糊其后方内容（AOSP 的锁屏通知模糊）。需同时开启通知栏模糊，以使用半透明卡片颜色</string>
-    <string name="feature_glass_rim_title">玻璃边框</string>
-    <string name="feature_glass_rim_summary">给模糊卡片加一圈类似 iOS 27 玻璃的锐化边缘（外圈暗线、内圈在边角高光的亮线）：通知卡片和下拉栏通知面板、AOSP QS 磁贴和亮度条、音量条面板、应用抽屉卡片和 Essential Search 面板，以及 Lucent 小组件、文件夹和搜索框。需同时开启对应功能</string>
+    <string name="feature_glass_rim_title">玻璃边框线</string>
+    <string name="feature_glass_rim_summary">玻璃表面周围的细线。关闭后各处都不再显示：类似 iOS 27 玻璃的锐化边缘（外圈暗线、内圈在边角高光的亮线），用于模糊卡片：通知卡片和下拉栏通知面板、AOSP QS 磁贴和亮度条、音量条面板、应用抽屉卡片和 Essential Search 面板、锁屏快捷按钮，以及 Lucent 小组件、文件夹和搜索框。需同时开启对应功能</string>
     <string name="feature_heads_up_fly_title">通知横幅飞入</string>
     <string name="feature_heads_up_fly_summary">通知横幅从屏幕顶部外飞入并以弹簧落定，收起时加速飞回上方（easeInExpo），去掉默认的裁切展开变形</string>
     <string name="feature_volume_dialog_blur_title">音量条背景模糊</string>
@@ -207,4 +207,25 @@
     <string name="window_blur_enable">开启模糊</string>
     <string name="window_blur_installed">已安装，请重启手机。</string>
     <string name="window_blur_failed">失败。请授予 NothingKit root 权限后重试。</string>
+    <string name="feature_lockscreen_shortcuts_glass_title">毛玻璃锁屏快捷按钮</string>
+    <string name="feature_lockscreen_shortcuts_glass_summary">手电筒和相机按钮去掉实心底板，改为毛玻璃：与锁屏小组件相同的模糊壁纸，不需要系统窗口模糊。参考 NothingLayer</string>
+    <string name="feature_drawer_glass_extras_title">毛玻璃抽屉搜索栏与隐藏应用</string>
+    <string name="feature_drawer_glass_extras_summary">让应用抽屉的搜索栏、隐藏应用按钮和隐藏应用页面像抽屉卡片一样半透明。按视图名称匹配；如仍有实心部分，可在“图标玻璃”中补充名称</string>
+    <string name="icon_glass_title">图标玻璃</string>
+    <string name="icon_glass_summary">毛玻璃图标：桌面和应用抽屉分别设置</string>
+    <string name="icon_glass_home">桌面</string>
+    <string name="icon_glass_drawer">应用抽屉</string>
+    <string name="icon_glass_frosted">毛玻璃图标</string>
+    <string name="icon_glass_folders">文件夹内</string>
+    <string name="icon_glass_drag">拖动时</string>
+    <string name="icon_glass_style">图标样式</string>
+    <string name="icon_glass_style_monochrome">单色</string>
+    <string name="icon_glass_style_color">彩色玻璃</string>
+    <string name="icon_glass_style_system">原图标</string>
+    <string name="icon_glass_scale">图标大小</string>
+    <string name="icon_glass_contrast">细节对比度</string>
+    <string name="icon_glass_names">额外视图名称</string>
+    <string name="icon_glass_names_hint">用逗号分隔；id 或类名包含其中之一的视图会变为半透明</string>
+    <string name="bar_outline">悬浮栏边框线</string>
+    <string name="glass_section">玻璃</string>
 </resources>

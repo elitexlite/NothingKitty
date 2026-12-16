@@ -31,6 +31,10 @@
             android:name=".ui.CategoryActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".ui.IconGlassActivity"
+            android:exported="false" />
+
         <!-- The motion recorder's home-screen widget; the launcher's answer comes back here. -->
         <receiver
             android:name=".ui.MotionRecorderWidget"

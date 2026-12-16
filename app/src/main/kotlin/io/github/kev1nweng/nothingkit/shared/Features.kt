@@ -98,6 +98,14 @@ object Features {
         targets = setOf(Packages.SYSTEM_UI),
     )
 
+    val LOCKSCREEN_SHORTCUTS_GLASS = Feature(
+        key = "lockscreen_shortcuts_glass",
+        category = Category.LOCKSCREEN,
+        title = R.string.feature_lockscreen_shortcuts_glass_title,
+        summary = R.string.feature_lockscreen_shortcuts_glass_summary,
+        targets = setOf(Packages.SYSTEM_UI),
+    )
+
     val LOCKSCREEN_HIDE_NAV_HANDLE = Feature(
         key = "lockscreen_hide_nav_handle",
         category = Category.LOCKSCREEN,
@@ -240,7 +248,14 @@ object Features {
         title = R.string.feature_icon_blur_title,
         summary = R.string.feature_icon_blur_summary,
         targets = setOf(Packages.NOTHING_LAUNCHER, Packages.ICON_GEN),
-        defaultEnabled = false,
+    )
+
+    val DRAWER_GLASS_EXTRAS = Feature(
+        key = "drawer_glass_extras",
+        category = Category.LAUNCHER,
+        title = R.string.feature_drawer_glass_extras_title,
+        summary = R.string.feature_drawer_glass_extras_summary,
+        targets = setOf(Packages.NOTHING_LAUNCHER),
     )
 
     val DRAWER_BLUR = Feature(
@@ -481,6 +496,7 @@ object Features {
         // Lock screen
         LOCKSCREEN_MEDIA_STYLE,
         LOCKSCREEN_SHORTCUT_SPACING,
+        LOCKSCREEN_SHORTCUTS_GLASS,
         LOCKSCREEN_HIDE_NAV_HANDLE,
         LOCKSCREEN_WAKE_ANIMATION,
         LOCKSCREEN_WIDGET_AOD_CROSSFADE,
@@ -509,6 +525,7 @@ object Features {
         LAUNCHER_GESTURE_LEAN,
         ICON_BLUR,
         DRAWER_BLUR,
+        DRAWER_GLASS_EXTRAS,
         DRAWER_BACK,
         THUMB_REACH,
         // Navigation

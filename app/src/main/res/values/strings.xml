@@ -44,8 +44,8 @@
     <string name="feature_ime_hide_keyboard_button_title">Hide-keyboard button under the keyboard</string>
     <string name="feature_ime_hide_keyboard_button_summary">Replaces the Essential Voice button shown under the keyboard with AOSP\'s hide-keyboard button (a down arrow), and colors both buttons by the system\'s dark mode rather than the keyboard\'s request. Add your keyboard app to the module\'s scope and force-stop it to apply</string>
     <string name="feature_nav_handle_aosp_width_summary">Restores the gesture handle from Nothing\'s 48dp to stock Android\'s width (108dp on phones)</string>
-    <string name="feature_icon_blur_title">Frosted app icons</string>
-    <string name="feature_icon_blur_summary">Frosted glass behind home screen and folder icons. Requires Nothing IconGen to be installed and selected; disable standalone NothingBlurIcons first</string>
+    <string name="feature_icon_blur_title">Frosted glass icons</string>
+    <string name="feature_icon_blur_summary">Frosted glass behind app icons, with a built-in icon generator (no icon pack needed). The home screen and the app drawer have their own style, size and contrast: open Icon glass below</string>
     <string name="feature_launcher_system_dimens_title">Gesture handle at its usual height</string>
     <string name="feature_launcher_system_dimens_summary">Nothing OS 2611271550\'s launcher reads a few system sizes by the wrong id, which put the gesture handle 4.5dp lower; reads them by name again</string>
     <string name="feature_drawer_blur_title">Frosted app drawer</string>
@@ -78,8 +78,8 @@
     <string name="feature_shade_qs_expo_summary">Switching between the first row of tiles and full Quick Settings settles on a smooth spring instead of the stock decay and spring; after a swipe it carries your finger\'s speed</string>
     <string name="feature_notification_card_blur_title">Blurred notification cards</string>
     <string name="feature_notification_card_blur_summary">Heads-up banners and lockscreen notifications are translucent over a blur of what is behind them (AOSP\'s lockscreen notification blur). Needs the shade blur feature for the translucent card color</string>
-    <string name="feature_glass_rim_title">Glass rim</string>
-    <string name="feature_glass_rim_summary">A sharpened edge like iOS 27\'s glass, a dark outer hairline and a light inner one lit at the corners, around blurred cards: notification cards and the shade\'s notification panel, AOSP QS tiles and the brightness slider, volume dialog panels, app drawer cards and Essential Search panels, and Lucent widgets, folders and search box. Each needs its own feature on</string>
+    <string name="feature_glass_rim_title">Glass outline</string>
+    <string name="feature_glass_rim_summary">The thin line around glass surfaces. Turn it off to remove it everywhere: a sharpened edge like iOS 27\'s glass, a dark outer hairline and a light inner one lit at the corners, around blurred cards: notification cards and the shade\'s notification panel, AOSP QS tiles and the brightness slider, volume dialog panels, app drawer cards and Essential Search panels, the lockscreen shortcut buttons, and Lucent widgets, folders and search box. Each needs its own feature on</string>
     <string name="feature_heads_up_fly_title">Heads-up fly-in</string>
     <string name="feature_heads_up_fly_summary">Heads-up banners fly in from above the screen and land on a spring, then fly back up when they leave (easeInExpo), without the clip-reveal effect</string>
     <string name="feature_volume_dialog_blur_title">Blurred volume dialog</string>
@@ -208,4 +208,25 @@
     <string name="window_blur_enable">Enable blur</string>
     <string name="window_blur_installed">Installed. Reboot the phone.</string>
     <string name="window_blur_failed">Failed. Grant root to NothingKit and try again.</string>
+    <string name="feature_lockscreen_shortcuts_glass_title">Frosted lockscreen shortcuts</string>
+    <string name="feature_lockscreen_shortcuts_glass_summary">The flashlight and camera buttons lose their solid plate and become frosted glass: the same blurred wallpaper as the lockscreen widgets, so it needs no system window blur. After NothingLayer</string>
+    <string name="feature_drawer_glass_extras_title">Glass drawer search bar and hidden apps</string>
+    <string name="feature_drawer_glass_extras_summary">Makes the app drawer\'s search bar, the hidden apps button and the hidden apps page translucent like the drawer\'s cards. Matched by view name; add names in Icon glass if one still stays solid</string>
+    <string name="icon_glass_title">Icon glass</string>
+    <string name="icon_glass_summary">Frosted icons: separate settings for the home screen and the app drawer</string>
+    <string name="icon_glass_home">Home screen</string>
+    <string name="icon_glass_drawer">App drawer</string>
+    <string name="icon_glass_frosted">Frosted glass icons</string>
+    <string name="icon_glass_folders">In folders</string>
+    <string name="icon_glass_drag">While dragging</string>
+    <string name="icon_glass_style">Icon style</string>
+    <string name="icon_glass_style_monochrome">Monochrome</string>
+    <string name="icon_glass_style_color">Color glass</string>
+    <string name="icon_glass_style_system">Stock</string>
+    <string name="icon_glass_scale">Glyph size</string>
+    <string name="icon_glass_contrast">Detail contrast</string>
+    <string name="icon_glass_names">Extra view names</string>
+    <string name="icon_glass_names_hint">Comma separated; a view whose id or class name contains one is made translucent</string>
+    <string name="bar_outline">Bar outline</string>
+    <string name="glass_section">Glass</string>
 </resources>

@@ -2,6 +2,7 @@ package io.github.kev1nweng.nothingkit.xposed
 
 import io.github.kev1nweng.nothingkit.xposed.hooks.launcher.AppTransitionBlurHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.launcher.DrawerBlurHook
+import io.github.kev1nweng.nothingkit.xposed.hooks.launcher.DrawerGlassHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.launcher.DrawerBackHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.launcher.ThumbReachHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.launcher.FluidWindowHook
@@ -35,6 +36,7 @@ import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.DebugProbeHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenIndicationOffsetHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenMediaStyleHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenShortcutSpacingHook
+import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenShortcutsGlassHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenWakeAnimationHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.ShadeBlurHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.ShadeQsExpoHook
@@ -61,6 +63,7 @@ object HookRegistry {
     val hooks: List<Hook> = listOf(
         LockscreenMediaStyleHook,
         LockscreenShortcutSpacingHook,
+        LockscreenShortcutsGlassHook,
         LockscreenNavHandleHook,
         LockscreenIndicationOffsetHook,
         LockscreenWakeAnimationHook,
@@ -97,6 +100,7 @@ object HookRegistry {
         ShadeBlurHook,
         io.github.kev1nweng.nothingkit.xposed.hooks.launcher.IconBlurHook,
         DrawerBlurHook,
+        DrawerGlassHook,
         DrawerBackHook,
         ThumbReachHook,
         io.github.kev1nweng.nothingkit.xposed.hooks.launcher.PinyinAppSearchHook,

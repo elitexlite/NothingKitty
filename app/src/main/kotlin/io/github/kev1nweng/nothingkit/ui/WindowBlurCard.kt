@@ -28,12 +28,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.function.Consumer
 
-// The same files as ksu-window-blur/: keep the two in step.
+// The property part of ksu-window-blur/: preserve WebUI options from an installed module.
 private val INSTALL_MODULE = """
     d=/data/adb/modules/nothingkit_window_blur
-    mkdir -p ${'$'}d &&
-    printf '%s\n' id=nothingkit_window_blur 'name=NothingKit window blur' version=1 versionCode=1 author=NothingKitty 'description=Turns on system window blur (frosted glass)' > ${'$'}d/module.prop &&
-    printf '%s\n' ro.surface_flinger.supports_background_blur=1 ro.sf.blurs_are_expensive=1 persist.sys.sf.disable_blurs=0 persist.sysui.disableBlur=false > ${'$'}d/system.prop &&
+    if [ ! -f ${'$'}d/module.prop ]; then
+      mkdir -p ${'$'}d &&
+      printf '%s\n' id=nothingkit_window_blur 'name=NothingKit WindowBlur' version=2.0 versionCode=2 author=NothingKitty 'description=Turns on system window blur (frosted glass)' > ${'$'}d/module.prop &&
+      printf '%s\n' ro.surface_flinger.supports_background_blur=1 ro.sf.blurs_are_expensive=1 persist.sys.sf.disable_blurs=0 persist.sysui.disableBlur=false > ${'$'}d/system.prop
+    fi &&
     rm -f ${'$'}d/disable ${'$'}d/remove
 """.trimIndent()
 

@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
                                             onAnalyze = { initReason = R.string.init_reason_manual },
                                         ) { startActivity(CategoryActivity.intent(this@MainActivity, it)) }
                                     } else {
-                                        AppSettingsScreen(style, restyle)
+                                        AppSettingsScreen(service, style, restyle)
                                     }
                                 }
                             }
