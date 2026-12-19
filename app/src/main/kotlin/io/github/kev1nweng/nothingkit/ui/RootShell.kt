@@ -14,6 +14,15 @@ object RootShell {
         }.getOrDefault(false)
     }
 
+    /** The command's output, or null when `su` is refused or the command fails. */
+    suspend fun output(command: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val process = ProcessBuilder("su", "-c", command).redirectErrorStream(false).start()
+            val text = process.inputStream.bufferedReader().readText()
+            if (process.waitFor() == 0) text.trim() else null
+        }.getOrNull()
+    }
+
     /** Kills each package's processes; ones not running are skipped. False when `su` is refused. */
     suspend fun restart(packageNames: List<String>): Boolean =
         run(packageNames.joinToString("; ") { "killall $it 2>/dev/null" } + "; true")

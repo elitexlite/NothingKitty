@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.view.WindowManager
 import io.github.kev1nweng.nothingkit.shared.Features
+import io.github.kev1nweng.nothingkit.shared.ModulePrefs
+import io.github.kev1nweng.nothingkit.shared.GlassOptions
 import io.github.kev1nweng.nothingkit.xposed.Hook
 import io.github.kev1nweng.nothingkit.xposed.HookContext
 import java.util.WeakHashMap
@@ -41,6 +43,18 @@ import java.util.WeakHashMap
  */
 object ShadeBlurHook : Hook {
     override val feature = Features.SHADE_BLUR
+
+    /** The user's sliders (GlassOptions): the blur radius and the tint, as fractions of the values below. */
+    @Volatile private var blurScale = 1f
+    @Volatile private var opacityScale = 1f
+
+    // The prefs object holds its listeners weakly: keep this one.
+    private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { prefs, _ -> readOptions(prefs) }
+
+    private fun readOptions(prefs: android.content.SharedPreferences) {
+        blurScale = prefs.getInt(GlassOptions.SHADE_BLUR, GlassOptions.DEFAULT_SHADE_BLUR) / 100f
+        opacityScale = prefs.getInt(GlassOptions.SHADE_OPACITY, GlassOptions.DEFAULT_SHADE_OPACITY) / 100f
+    }
 
     /** Notification scrim alpha with blur (AOSP: 0.5). */
     private const val NOTIFICATION_SCRIM_ALPHA = 0.5f
@@ -90,6 +104,10 @@ object ShadeBlurHook : Hook {
     )
 
     override fun install(ctx: HookContext) {
+        runCatching { ctx.module.getRemotePreferences(ModulePrefs.GROUP) }.getOrNull()?.let {
+            readOptions(it)
+            it.registerOnSharedPreferenceChangeListener(prefsListener)
+        }
         val flag = ctx.findClass("com.android.systemui.Flags").getDeclaredMethod("notificationShadeBlur")
         ctx.module.hook(flag).intercept { true }
 
@@ -150,7 +168,10 @@ object ShadeBlurHook : Hook {
             val radius = first.invoke(stock) as Int
             val max = maxRadius.invoke(blurUtils.get(chain.thisObject)) as Float
             if (radius <= 0 || max <= 0f) return@intercept stock
-            val boosted = maxOf(radius, minOf(MAX_SHADE_BLUR_PX, (radius * MAX_SHADE_BLUR_PX / max).toInt()))
+            val cap = (MAX_SHADE_BLUR_PX * blurScale).toInt().coerceAtLeast(1)
+            val scaled = minOf(cap, (radius * cap / max).toInt())
+            // At or above 100% the stock radius is a floor; below it, the user asked for less blur.
+            val boosted = if (blurScale >= 1f) maxOf(radius, scaled) else scaled.coerceAtLeast(1)
             newPair.newInstance(boosted, second.invoke(stock))
         }
         // The class has callers that may have inlined the gate.
@@ -287,7 +308,7 @@ object ShadeBlurHook : Hook {
                 } else {
                     standard
                 }
-                scaleAlpha(panel, PANEL_ALPHA_SCALE)
+                scaleAlpha(panel, PANEL_ALPHA_SCALE * opacityScale)
             } else {
                 scaleAlpha(panelFallback.invoke(null, context) as Int, PANEL_FALLBACK_ALPHA)
             }
@@ -299,7 +320,7 @@ object ShadeBlurHook : Hook {
             }
             // notificationScrimStandard is notification_scrim_base at 50%; keep its color only.
             val base = notifStandard.invoke(null, context) as Int
-            return (base and 0x00FFFFFF) or ((NOTIFICATION_SCRIM_ALPHA * 255).toInt() shl 24)
+            return (base and 0x00FFFFFF) or ((NOTIFICATION_SCRIM_ALPHA * opacityScale * 255).toInt().coerceIn(0, 255) shl 24)
         }
         val notif = colors.getDeclaredMethod("notificationScrim", Context::class.java, bool)
         ctx.module.hook(notif).intercept { chain ->

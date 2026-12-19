@@ -193,7 +193,7 @@
     <string name="feature_glass_corner_radius_summary">部分机型系统配置的屏幕圆角比玻璃实际的小（Phone (3)：配置 115 像素，实测 127 像素），窗口离开屏幕边缘时拐角处缝隙不均匀。在已有实测数据的机型上全局改用实测值。需要重启手机</string>
     <string name="nav_home">主页</string>
     <string name="app_settings_title">设置</string>
-    <string name="bar_hint">悬浮栏固定不动。横向拖动即可切换菜单；拖动和切换菜单时会变成液态玻璃透镜。</string>
+    <string name="bar_hint">悬浮栏固定不动。栏上的玻璃透镜指示当前菜单：按住并拖到另一个图标，它会变成像水一样泛起波纹的液态玻璃。</string>
     <string name="bar_blur">磨砂模糊</string>
     <string name="bar_tint">磨砂底色</string>
     <string name="bar_magnify">透镜放大</string>
@@ -228,4 +228,26 @@
     <string name="icon_glass_names_hint">用逗号分隔；id 或类名包含其中之一的视图会变为半透明</string>
     <string name="bar_outline">悬浮栏边框线</string>
     <string name="glass_section">玻璃</string>
+    <string name="bar_wave">透镜水波</string>
+    <string name="feature_lockscreen_clock_glass_title">毛玻璃锁屏时钟</string>
+    <string name="feature_lockscreen_clock_glass_summary">时钟数字改为填充 Nothing 的磨砂壁纸背景并带有高光边缘，而不是纯色。按视图名称查找（类名或 id 含 clock 的视图；可在下方补充）。熄屏显示（AOD）时不使用。参考 GlassLayer</string>
+    <string name="feature_water_ripple_title">水波纹</string>
+    <string name="feature_water_ripple_summary">解锁时从指纹传感器、开始充电时从充电口扩散出水波纹，使屏幕像水面一样折射。需要实时截屏。复制自 GlassLayer</string>
+    <string name="ripple_strength">波纹强度</string>
+    <string name="ripple_duration">波纹时长</string>
+    <string name="shade_blur_strength">下拉栏模糊半径</string>
+    <string name="shade_opacity">下拉栏不透明度</string>
+    <string name="nothing_features_title">Nothing 功能</string>
+    <string name="nothing_features_summary">像 Nothing Tweaks 一样切换 Nothing 自带的功能位（需要 root）</string>
+    <string name="nothing_features_hint">Nothing 按机型决定有哪些功能。这里通过 persist.sys.config.custom 的覆盖值切换它们，方式与 Nothing Tweaks 相同，但使用 root。重启后生效；“恢复默认”会撤销在这里做的所有更改。</string>
+    <string name="nothing_features_loading">正在读取本机的功能表…</string>
+    <string name="nothing_features_no_root">需要 root 权限，但被拒绝。</string>
+    <string name="nothing_features_not_nothing">这不是 Nothing 手机，不会做任何更改。</string>
+    <string name="nothing_features_failed">无法写入更改。</string>
+    <string name="nothing_features_reboot">重启以应用</string>
+    <string name="nothing_features_revert">恢复默认</string>
+    <string name="ntf_essential_voice_title">Essential Voice</string>
+    <string name="ntf_essential_voice_summary">通过 Essential 键或键盘麦克风进行 AI 听写</string>
+    <string name="ntf_blur_lite_title">Blur Lite</string>
+    <string name="ntf_blur_lite_summary">Phone (4a) 的轻量系统界面模糊。开启 WindowBlur 时请保持关闭：真实模糊可用后，下拉栏会拒绝它</string>
 </resources>

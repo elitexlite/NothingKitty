@@ -194,7 +194,7 @@
     <string name="feature_glass_corner_radius_summary">The system\'s configured screen corner radius is smaller than the glass on some phones (Phone (3): 115 px configured, 127 px measured), so windows leaving the screen\'s edges showed uneven gaps in the corners. Uses the measured radius system-wide where one is known. Needs a reboot</string>
     <string name="nav_home">Home</string>
     <string name="app_settings_title">Settings</string>
-    <string name="bar_hint">The floating bar stays in place. Drag across it to switch menus; it turns into a liquid glass lens while you drag and when the menu changes.</string>
+    <string name="bar_hint">The floating bar stays still. The glass lens on it shows the menu you are on: hold it and drag it to the other icon, and it turns into liquid glass that ripples like water.</string>
     <string name="bar_blur">Frost blur</string>
     <string name="bar_tint">Frost tint</string>
     <string name="bar_magnify">Lens magnification</string>
@@ -229,4 +229,26 @@
     <string name="icon_glass_names_hint">Comma separated; a view whose id or class name contains one is made translucent</string>
     <string name="bar_outline">Bar outline</string>
     <string name="glass_section">Glass</string>
+    <string name="bar_wave">Lens ripples</string>
+    <string name="feature_lockscreen_clock_glass_title">Frosted glass lockscreen clock</string>
+    <string name="feature_lockscreen_clock_glass_summary">The clock\'s digits are filled with Nothing\'s frosted wallpaper backdrop and get a lit rim, instead of a flat color. Found by view name (anything with "clock" in its class or id name; add more below). Not used while the screen is dozing. After GlassLayer</string>
+    <string name="feature_water_ripple_title">Water ripple</string>
+    <string name="feature_water_ripple_summary">A ripple spreads from the fingerprint sensor when you unlock, and from the charger when charging starts, bending the screen like water. The screen is captured live for it. Copied from GlassLayer</string>
+    <string name="ripple_strength">Ripple strength</string>
+    <string name="ripple_duration">Ripple duration</string>
+    <string name="shade_blur_strength">Shade blur radius</string>
+    <string name="shade_opacity">Shade opacity</string>
+    <string name="nothing_features_title">Nothing features</string>
+    <string name="nothing_features_summary">Switch Nothing\'s own feature bits, like Nothing Tweaks does (root)</string>
+    <string name="nothing_features_hint">Nothing decides per phone which features exist. These switch them through the override in persist.sys.config.custom, the way Nothing Tweaks does, but with root. They apply after a reboot, and Back to stock undoes every change made here.</string>
+    <string name="nothing_features_loading">Reading this phone\'s feature table…</string>
+    <string name="nothing_features_no_root">Root is needed, and it was refused.</string>
+    <string name="nothing_features_not_nothing">This is not a Nothing phone, so nothing is changed.</string>
+    <string name="nothing_features_failed">The change could not be written.</string>
+    <string name="nothing_features_reboot">Reboot to apply</string>
+    <string name="nothing_features_revert">Back to stock</string>
+    <string name="ntf_essential_voice_title">Essential Voice</string>
+    <string name="ntf_essential_voice_summary">AI dictation from the Essential Key or the keyboard\'s mic</string>
+    <string name="ntf_blur_lite_title">Blur Lite</string>
+    <string name="ntf_blur_lite_summary">The Phone (4a)\'s lightweight System UI blur. Keep it off while WindowBlur is on: the shade refuses it once real blur works</string>
 </resources>

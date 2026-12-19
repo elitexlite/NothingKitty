@@ -1,6 +1,8 @@
 package io.github.kev1nweng.nothingkit.ui
 
 import android.content.SharedPreferences
+import android.content.Context
+import android.content.Intent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +42,7 @@ import androidx.compose.runtime.remember
 import io.github.kev1nweng.nothingkit.shared.RefreshIdle
 import kotlin.math.roundToInt
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +64,7 @@ import io.github.kev1nweng.nothingkit.R
 import io.github.kev1nweng.nothingkit.shared.Category
 import io.github.kev1nweng.nothingkit.shared.Feature
 import io.github.kev1nweng.nothingkit.shared.Features
+import io.github.kev1nweng.nothingkit.shared.GlassOptions
 import io.github.kev1nweng.nothingkit.shared.IconGlass
 import io.github.kev1nweng.nothingkit.shared.ModulePrefs
 import io.github.kev1nweng.nothingkit.shared.Packages
@@ -113,6 +117,8 @@ fun AppSettingsScreen(service: XposedService?, style: BarStyle, onStyle: (BarSty
         }
         item { Box(Modifier.height(8.dp)) }
         item { IconGlassLink() }
+        item { Box(Modifier.height(8.dp)) }
+        item { LinkRow(R.string.nothing_features_title, R.string.nothing_features_summary, NothingFeaturesActivity::intent) }
         item {
             TextButton(onClick = { onStyle(BarStyle()) }, modifier = Modifier.padding(top = 8.dp)) {
                 Text(stringResource(R.string.bar_reset))
@@ -131,12 +137,85 @@ private fun SectionLabel(@StringRes title: Int) {
     )
 }
 
+/** Switch Nothing's own feature bits (Nothing Tweaks' unlocks) with root. Takes effect after a reboot. */
+@Composable
+fun NothingFeaturesScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf<NothingFeatures.Result?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var changed by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { result = NothingFeatures.read(context) }
+    SettingsScaffold(title = stringResource(R.string.nothing_features_title), onBack = onBack) {
+        item {
+            Text(
+                stringResource(R.string.nothing_features_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+        }
+        when (val r = result) {
+            null -> item { Text(stringResource(R.string.nothing_features_loading), modifier = Modifier.padding(16.dp)) }
+            NothingFeatures.Result.NoRoot -> item { Text(stringResource(R.string.nothing_features_no_root), modifier = Modifier.padding(16.dp)) }
+            NothingFeatures.Result.NotNothing -> item { Text(stringResource(R.string.nothing_features_not_nothing), modifier = Modifier.padding(16.dp)) }
+            is NothingFeatures.Result.Failed -> item { Text(r.message, modifier = Modifier.padding(16.dp)) }
+            is NothingFeatures.Result.Ok -> {
+                segmented(NothingFeatures.ALL) { feature, shape ->
+                    SwitchRow(
+                        stringResource(feature.title),
+                        r.state.on(feature),
+                        enabled = r.state.known(feature) && !busy,
+                        shape = shape,
+                        summary = stringResource(feature.summary),
+                    ) { want ->
+                        scope.launch {
+                            busy = true
+                            val ok = NothingFeatures.set(r.state, feature, want)
+                            failed = !ok
+                            changed = changed || ok
+                            result = NothingFeatures.read(context)
+                            busy = false
+                        }
+                    }
+                }
+                if (failed) item { Text(stringResource(R.string.nothing_features_failed), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+                item {
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (changed) TextButton(onClick = { scope.launch { NothingFeatures.reboot() } }) { Text(stringResource(R.string.nothing_features_reboot)) }
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    changed = NothingFeatures.revert(r.state) || changed
+                                    result = NothingFeatures.read(context)
+                                    busy = false
+                                }
+                            },
+                        ) { Text(stringResource(R.string.nothing_features_revert)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** A plain switch row, for options that are not features. */
 @Composable
-private fun SwitchRow(title: String, on: Boolean, enabled: Boolean, shape: RoundedCornerShape, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(
+    title: String,
+    on: Boolean,
+    enabled: Boolean,
+    shape: RoundedCornerShape,
+    summary: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
     Surface(checked = on, onCheckedChange = onChange, enabled = enabled, shape = shape, color = MaterialTheme.colorScheme.surfaceContainer) {
         ListItem(
             headlineContent = { Text(title) },
+            supportingContent = summary?.let { text -> { Text(text) } },
             trailingContent = { Switch(checked = on, enabled = enabled, onCheckedChange = null) },
             colors = ListItemDefaults.colors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -146,29 +225,49 @@ private fun SwitchRow(title: String, on: Boolean, enabled: Boolean, shape: Round
     }
 }
 
-/** The way into [IconGlassScreen]. */
+/** A row that opens another screen of its own. */
 @Composable
-private fun IconGlassLink() {
+private fun LinkRow(@StringRes title: Int, @StringRes summary: Int, intent: (Context) -> Intent) {
     val context = LocalContext.current
     Surface(
-        onClick = { context.startActivity(IconGlassActivity.intent(context)) },
+        onClick = { context.startActivity(intent(context)) },
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         ListItem(
-            headlineContent = { Text(stringResource(R.string.icon_glass_title)) },
-            supportingContent = { Text(stringResource(R.string.icon_glass_summary)) },
+            headlineContent = { Text(stringResource(title)) },
+            supportingContent = { Text(stringResource(summary)) },
             colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         )
     }
 }
+
+/** The way into [IconGlassScreen]. */
+@Composable
+private fun IconGlassLink() = LinkRow(R.string.icon_glass_title, R.string.icon_glass_summary, IconGlassActivity::intent)
 
 // ---- Icon glass: the home screen and the app drawer each have their own ----
 
 private sealed interface IconRow
 private class IconSwitch(val key: String, @param:StringRes val label: Int) : IconRow
 private class IconStyle(val key: String) : IconRow
-private class IconSlider(val key: String, @param:StringRes val label: Int, val range: IntRange, val default: Int) : IconRow
+private class IconSlider(
+    val key: String,
+    @param:StringRes val label: Int,
+    val range: IntRange,
+    val default: Int,
+    val unit: String = "%",
+) : IconRow
+
+private val rippleRows = listOf(
+    IconSlider(GlassOptions.RIPPLE_STRENGTH, R.string.ripple_strength, GlassOptions.RIPPLE_STRENGTH_RANGE, GlassOptions.DEFAULT_RIPPLE_STRENGTH),
+    IconSlider(GlassOptions.RIPPLE_DURATION, R.string.ripple_duration, GlassOptions.RIPPLE_DURATION_RANGE, GlassOptions.DEFAULT_RIPPLE_DURATION, " ms"),
+)
+
+private val shadeRows = listOf(
+    IconSlider(GlassOptions.SHADE_BLUR, R.string.shade_blur_strength, GlassOptions.SHADE_BLUR_RANGE, GlassOptions.DEFAULT_SHADE_BLUR),
+    IconSlider(GlassOptions.SHADE_OPACITY, R.string.shade_opacity, GlassOptions.SHADE_OPACITY_RANGE, GlassOptions.DEFAULT_SHADE_OPACITY),
+)
 
 private val homeRows = listOf(
     IconSwitch(IconGlass.HOME_FROSTED, R.string.icon_glass_frosted),
@@ -200,7 +299,7 @@ fun IconGlassScreen(service: XposedService?, onBack: () -> Unit) {
         segmented(drawerRows) { row, shape -> IconRowView(row, store, on && store.isOn(Features.ICON_BLUR), shape) }
         item { Box(Modifier.height(16.dp)) }
         item { FeatureRow(Features.DRAWER_GLASS_EXTRAS, store, enabled = launcherOn, shape = RoundedCornerShape(24.dp)) }
-        item { DrawerNamesField(store, on && store.isOn(Features.DRAWER_GLASS_EXTRAS)) }
+        item { NamesField(store, IconGlass.DRAWER_NAMES, on && store.isOn(Features.DRAWER_GLASS_EXTRAS)) }
         item {
             Text(
                 stringResource(R.string.category_restart_hint),
@@ -256,7 +355,7 @@ private fun IconRowView(row: IconRow, store: SettingsStore, enabled: Boolean, sh
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(row.label), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Text("${value.roundToInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text("${value.roundToInt()}${row.unit}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                     Slider(
                         value = value,
@@ -272,13 +371,13 @@ private fun IconRowView(row: IconRow, store: SettingsStore, enabled: Boolean, sh
     }
 }
 
-/** Extra view names for [Features.DRAWER_GLASS_EXTRAS]: anything the defaults miss. */
+/** Extra view names for a glass feature that finds its views by name: anything the defaults miss. */
 @Composable
-private fun DrawerNamesField(store: SettingsStore, enabled: Boolean) {
-    var names by remember { mutableStateOf(store.getString(IconGlass.DRAWER_NAMES, "")) }
+private fun NamesField(store: SettingsStore, key: String, enabled: Boolean) {
+    var names by remember { mutableStateOf(store.getString(key, "")) }
     OutlinedTextField(
         value = names,
-        onValueChange = { names = it; store.putString(IconGlass.DRAWER_NAMES, it) },
+        onValueChange = { names = it; store.putString(key, it) },
         enabled = enabled,
         singleLine = true,
         label = { Text(stringResource(R.string.icon_glass_names)) },
@@ -301,6 +400,7 @@ private val barSettings = listOf(
     BarSetting(R.string.bar_magnify, 0f..0.3f, { it.magnify }, { s, v -> s.copy(magnify = v) }),
     BarSetting(R.string.bar_bend, 0f..0.6f, { it.bend }, { s, v -> s.copy(bend = v) }),
     BarSetting(R.string.bar_fringe, 0f..1f, { it.fringe }, { s, v -> s.copy(fringe = v) }),
+    BarSetting(R.string.bar_wave, 0f..1f, { it.wave }, { s, v -> s.copy(wave = v) }),
     BarSetting(R.string.bar_size, 0.8f..1.4f, { it.size }, { s, v -> s.copy(size = v) }),
 )
 
@@ -430,6 +530,19 @@ private fun CategoryPage(service: XposedService?, category: Category, features: 
         if (category == Category.LAUNCHER) {
             item { Box(Modifier.height(8.dp)) }
             item { IconGlassLink() }
+        }
+        if (category == Category.SHADE) {
+            item { Box(Modifier.height(8.dp)) }
+            segmented(shadeRows) { row, shape ->
+                IconRowView(row, store, masterOn && store.editable && store.isOn(Features.SHADE_BLUR), shape)
+            }
+        }
+        if (category == Category.LOCKSCREEN) {
+            item { Box(Modifier.height(8.dp)) }
+            segmented(rippleRows) { row, shape ->
+                IconRowView(row, store, masterOn && store.editable && store.isOn(Features.WATER_RIPPLE), shape)
+            }
+            item { NamesField(store, IconGlass.CLOCK_NAMES, masterOn && store.editable && store.isOn(Features.LOCKSCREEN_CLOCK_GLASS)) }
         }
         if (category == Category.WALLPAPER) {
             item { Box(Modifier.height(8.dp)) }

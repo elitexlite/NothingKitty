@@ -32,4 +32,8 @@ object IconGlass {
     /** The drawer's extra views made translucent by name ([DrawerGlassHook]): a comma separated list. */
     const val DRAWER_NAMES = "drawer_glass_names"
     val DEFAULT_DRAWER_NAMES = listOf("hidden", "search_bar", "searchbar", "search_container")
+
+    /** Views made frosted glass by name in [LockscreenClockGlassHook]: a comma separated list. */
+    const val CLOCK_NAMES = "clock_glass_names"
+    val DEFAULT_CLOCK_NAMES = listOf("clock")
 }

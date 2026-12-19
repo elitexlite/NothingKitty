@@ -68,6 +68,8 @@ the affected process restarts; the settings page has a "Restart scope" action in
 | Even lock screen shortcut margins | Flashlight and camera buttons sit as far from the bottom as from the sides, and disappear with the rest of the lock screen on unlock | |
 | Hide the handle on the lock screen | Hides the gesture handle (the gesture still works) and centers the hint text below the fingerprint sensor | Nothing Launcher |
 | Frosted lockscreen shortcuts | The flashlight and camera buttons lose their solid plate and become frosted glass, drawn with the lockscreen widgets' pre-blurred wallpaper, so it needs no system window blur ([after NothingLayer](https://github.com/Ak1o-T/NothingLayer)) | Glass outline draws its line on them |
+| Frosted glass lockscreen clock | The clock's digits are filled with Nothing's frosted wallpaper backdrop and get a lit rim, instead of a flat color. The clock view is found by name ("clock" in its class or id, plus names you add) and size; not used while the screen is dozing. Works without system window blur ([after GlassLayer's clock glass](https://github.com/Mahmud0808/GlassLayer)) | Nothing's frosted backdrop classes |
+| Water ripple | A ripple spreads from the fingerprint sensor (or the last touch) on unlock, and from the charger when charging starts, bending the screen like water; strength and duration are settings. The screen is captured live for it ([copied from GlassLayer](https://github.com/Mahmud0808/GlassLayer)) | Mutes the stock auth ripple and light reveal while it plays |
 | Better wake / sleep animations | Lock screen elements rise and fade in on wake (500ms easeOutExpo) and fade out on sleep instead of vanishing. Tuned for AOD off, outside the AOD schedule and always-on | |
 | AOD widget crossfade | Widgets crossfade between their normal and AOD styles instead of switching instantly | |
 | Unlock zoom animation | The app or home screen zooms from 80% to full screen on a spring on unlock, replacing the slide-up; also when the fingerprint unlocks straight from a dark screen | |
@@ -87,7 +89,7 @@ the affected process restarts; the settings page has a "Restart scope" action in
 
 | Feature | What it does | Needs |
 | --- | --- | --- |
-| Frosted notification shade | Turns on AOSP's translucent shade and Quick Settings over the window blur | Restart System UI |
+| Frosted notification shade | Turns on AOSP's translucent shade and Quick Settings over the window blur | Restart System UI. Blur radius and opacity sliders (like Iconify's QS transparency) on its page |
 | Blurred notification cards | Heads-up banners and lock screen notifications become translucent over a blur | Frosted shade |
 | Heads-up fly-in | Banners fly in from above and land on a spring, and fly back up (easeInExpo), without the clip reveal | |
 | Smooth notification → pop-up window | Dragging a notification into a pop-up window resizes it along one path and finishes (or returns) on a spring at your drag's speed, instead of shrinking, overshooting and shrinking again; translucent cards turn opaque on the way | |
@@ -271,3 +273,9 @@ service; hooks read the same group in the target process.
 ## License
 
 To be decided.
+
+NothingKit now contains code from other projects, each under its own license (texts in
+`app/src/main/assets/licenses/`): GlassLayer's water ripple and clock glass idea (GPL-3.0), Iconify's
+shade transparency idea (GPL-3.0), NothingLayer's icon engine and lockscreen shortcut hook (Apache-2.0)
+and Nothing Tweaks' feature table reader (MIT). Copying GPL-3.0 code means a build you distribute has to
+be released under GPL-3.0 too, so pick that (or remove those parts) before choosing a license here.

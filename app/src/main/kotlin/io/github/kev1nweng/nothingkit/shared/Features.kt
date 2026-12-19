@@ -106,6 +106,22 @@ object Features {
         targets = setOf(Packages.SYSTEM_UI),
     )
 
+    val LOCKSCREEN_CLOCK_GLASS = Feature(
+        key = "lockscreen_clock_glass",
+        category = Category.LOCKSCREEN,
+        title = R.string.feature_lockscreen_clock_glass_title,
+        summary = R.string.feature_lockscreen_clock_glass_summary,
+        targets = setOf(Packages.SYSTEM_UI),
+    )
+
+    val WATER_RIPPLE = Feature(
+        key = "water_ripple",
+        category = Category.LOCKSCREEN,
+        title = R.string.feature_water_ripple_title,
+        summary = R.string.feature_water_ripple_summary,
+        targets = setOf(Packages.SYSTEM_UI),
+    )
+
     val LOCKSCREEN_HIDE_NAV_HANDLE = Feature(
         key = "lockscreen_hide_nav_handle",
         category = Category.LOCKSCREEN,
@@ -497,6 +513,8 @@ object Features {
         LOCKSCREEN_MEDIA_STYLE,
         LOCKSCREEN_SHORTCUT_SPACING,
         LOCKSCREEN_SHORTCUTS_GLASS,
+        LOCKSCREEN_CLOCK_GLASS,
+        WATER_RIPPLE,
         LOCKSCREEN_HIDE_NAV_HANDLE,
         LOCKSCREEN_WAKE_ANIMATION,
         LOCKSCREEN_WIDGET_AOD_CROSSFADE,

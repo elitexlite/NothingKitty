@@ -36,7 +36,9 @@ import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.DebugProbeHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenIndicationOffsetHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenMediaStyleHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenShortcutSpacingHook
+import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenClockGlassHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenShortcutsGlassHook
+import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.WaterRippleHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.LockscreenWakeAnimationHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.ShadeBlurHook
 import io.github.kev1nweng.nothingkit.xposed.hooks.systemui.ShadeQsExpoHook
@@ -64,6 +66,8 @@ object HookRegistry {
         LockscreenMediaStyleHook,
         LockscreenShortcutSpacingHook,
         LockscreenShortcutsGlassHook,
+        LockscreenClockGlassHook,
+        WaterRippleHook,
         LockscreenNavHandleHook,
         LockscreenIndicationOffsetHook,
         LockscreenWakeAnimationHook,

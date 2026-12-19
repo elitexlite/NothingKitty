@@ -32,11 +32,11 @@ apply() {
   } > "$MODDIR/system.prop.new" && mv "$MODDIR/system.prop.new" "$MODDIR/system.prop"
 }
 
-case "$1" in
+case "${1:-}" in
   apply) apply ;;
-  get) get "$2" "$3" ;;
+  get) get "${2:-}" "${3:-}" ;;
   set)
-    case "$2:$3" in
+    case "${2:-}:${3:-}" in
       blur:0|blur:1|expensive:0|expensive:1|devsetting:0|devsetting:1|renderer:default|renderer:skiaglthreaded|renderer:skiavkthreaded) ;;
       *) echo "invalid option or value" >&2; exit 1 ;;
     esac
